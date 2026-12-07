@@ -190,7 +190,7 @@ export default function App() {
       return 'Outra tentativa de login estava em andamento. Clique novamente para abrir a seleção de conta Google.';
     }
     if (code === 'auth/unauthorized-domain') {
-      return `Domínio (${window.location.hostname}) não autorizado no Firebase Authentication.`;
+      return `O domínio "${window.location.hostname}" não está autorizado no Firebase Authentication. Adicione-o em Firebase Console > Authentication > Settings > Authorized domains.`;
     }
     if (code === 'auth/network-request-failed') {
       return 'Falha de conexão ao abrir o login do Google. Verifique sua internet e tente novamente.';
