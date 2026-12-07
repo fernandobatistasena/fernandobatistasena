@@ -1,8 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import {
+  browserPopupRedirectResolver,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -12,12 +15,65 @@ import firebaseConfig from '../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+export function createGoogleProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
+
+export const googleProvider = createGoogleProvider();
+
+export function isInsideIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function getFirebaseAuthErrorCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+  }
+  const msg = error instanceof Error ? error.message : String(error || '');
+  const match = msg.match(/auth\/[a-z0-9-]+/i);
+  return match ? match[0].toLowerCase() : '';
+}
+
+export async function signInWithGoogle(): Promise<User | null> {
+  const provider = createGoogleProvider();
+  const startedAt = Date.now();
+
+  try {
+    const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+    return result.user;
+  } catch (error) {
+    const code = getFirebaseAuthErrorCode(error);
+    const elapsedMs = Date.now() - startedAt;
+    const isPopupBlockedOrUnsupported =
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      (code === 'auth/popup-closed-by-user' && elapsedMs < 400);
+
+    if (isPopupBlockedOrUnsupported && !isInsideIframe()) {
+      await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+export async function signInWithGoogleRedirect(): Promise<void> {
+  const provider = createGoogleProvider();
+  await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
+}
+
+export async function consumeGoogleRedirectResult(): Promise<User | null> {
+  const result = await getRedirectResult(auth, browserPopupRedirectResolver);
+  return result?.user ?? null;
 }
 
 export async function logoutUser(): Promise<void> {

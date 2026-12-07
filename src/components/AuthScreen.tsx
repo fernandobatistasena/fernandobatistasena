@@ -2,8 +2,10 @@ import React from 'react';
 
 interface AuthScreenProps {
   onSignIn: () => void;
+  onSignInRedirect?: () => void;
   isSigningIn: boolean;
   errorMsg: string | null;
+  showOpenInNewTabHint?: boolean;
   hasLocalDataToMigrate: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
@@ -11,12 +13,16 @@ interface AuthScreenProps {
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   onSignIn,
+  onSignInRedirect,
   isSigningIn,
   errorMsg,
+  showOpenInNewTabHint = false,
   hasLocalDataToMigrate,
   isDark,
   onToggleTheme,
 }) => {
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '#';
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 relative">
       <button
@@ -85,29 +91,54 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         )}
 
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300">
-            {errorMsg}
+          <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300 space-y-2.5">
+            <p>{errorMsg}</p>
+            {showOpenInNewTabHint && (
+              <a
+                href={currentUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                <i className="fa-solid fa-arrow-up-right-from-square"></i>
+                <span>Abrir em nova aba para entrar</span>
+              </a>
+            )}
           </div>
         )}
 
-        <button
-          type="button"
-          disabled={isSigningIn}
-          onClick={onSignIn}
-          className="w-full py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-indigo-600/25 flex items-center justify-center gap-3 transition-all cursor-pointer"
-        >
-          {isSigningIn ? (
-            <>
-              <i className="fa-solid fa-spinner fa-spin"></i>
-              <span>Conectando...</span>
-            </>
-          ) : (
-            <>
-              <i className="fa-brands fa-google text-base"></i>
-              <span>Entrar com Google</span>
-            </>
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            disabled={isSigningIn}
+            onClick={onSignIn}
+            className="w-full py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-indigo-600/25 flex items-center justify-center gap-3 transition-all cursor-pointer"
+          >
+            {isSigningIn ? (
+              <>
+                <i className="fa-solid fa-spinner fa-spin"></i>
+                <span>Conectando...</span>
+              </>
+            ) : (
+              <>
+                <i className="fa-brands fa-google text-base"></i>
+                <span>Entrar com Google</span>
+              </>
+            )}
+          </button>
+
+          {onSignInRedirect && (
+            <button
+              type="button"
+              disabled={isSigningIn}
+              onClick={onSignInRedirect}
+              className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <i className="fa-solid fa-arrow-right-to-bracket"></i>
+              <span>Usar login na mesma página (caso o pop-up não abra)</span>
+            </button>
           )}
-        </button>
+        </div>
       </div>
     </div>
   );

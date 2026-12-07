@@ -5,7 +5,15 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth, logoutUser, signInWithGoogle } from './firebase';
+import {
+  auth,
+  consumeGoogleRedirectResult,
+  getFirebaseAuthErrorCode,
+  isInsideIframe,
+  logoutUser,
+  signInWithGoogle,
+  signInWithGoogleRedirect,
+} from './firebase';
 import {
   Account,
   AppState,
@@ -93,6 +101,7 @@ export default function App() {
   const [cloudReady, setCloudReady] = useState<boolean>(false);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [showOpenInNewTabHint, setShowOpenInNewTabHint] = useState<boolean>(false);
   const [, setFatalError] = useState<Error | null>(null);
 
   const [appState, setAppState] = useState<AppState>(EMPTY_APP_STATE);
@@ -160,18 +169,60 @@ export default function App() {
     localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
   }, [isDark]);
 
-  // Listen to Firebase Auth state
+  const mapAuthErrorToMessage = useCallback((err: unknown): string => {
+    const code = getFirebaseAuthErrorCode(err);
+    const inIframe = isInsideIframe();
+
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      if (inIframe) {
+        setShowOpenInNewTabHint(true);
+        return 'O navegador bloqueou a janela de seleção de conta Google neste painel. Permita pop-ups para este site ou abra o app em uma nova aba.';
+      }
+      return 'O navegador bloqueou o pop-up do Google. Use o botão de redirecionamento abaixo para escolher seu e-mail.';
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      if (inIframe) {
+        setShowOpenInNewTabHint(true);
+      }
+      return 'A janela de login foi fechada antes de concluir. Se a lista de e-mails não abriu, permita pop-ups ou abra em uma nova aba.';
+    }
+    if (code === 'auth/cancelled-popup-request') {
+      return 'Outra tentativa de login estava em andamento. Clique novamente para abrir a seleção de conta Google.';
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return `Domínio (${window.location.hostname}) não autorizado no Firebase Authentication.`;
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Falha de conexão ao abrir o login do Google. Verifique sua internet e tente novamente.';
+    }
+    return `Não foi possível entrar com sua conta Google${code ? ` (${code})` : ''}. Tente novamente.`;
+  }, []);
+
+  // Listen to Firebase Auth state & consume any pending redirect sign-in
   useEffect(() => {
+    let active = true;
+
+    void consumeGoogleRedirectResult().catch((err) => {
+      if (!active) return;
+      setAuthError(mapAuthErrorToMessage(err));
+    });
+
     const unsub = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       setAuthReady(true);
-      if (!user) {
+      if (user) {
+        setAuthError(null);
+        setShowOpenInNewTabHint(false);
+      } else {
         setCloudReady(false);
         setAppState(EMPTY_APP_STATE);
       }
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [mapAuthErrorToMessage]);
 
   // Initialize workspace & attach real-time Firestore listeners once signed in
   useEffect(() => {
@@ -258,16 +309,23 @@ export default function App() {
   const handleGoogleSignIn = async () => {
     setIsSigningIn(true);
     setAuthError(null);
+    setShowOpenInNewTabHint(false);
     try {
       await signInWithGoogle();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('popup-closed-by-user')) {
-        setAuthError('Login cancelado antes de concluir.');
-      } else {
-        setAuthError('Não foi possível entrar com sua conta Google. Tente novamente.');
-      }
+      setAuthError(mapAuthErrorToMessage(err));
     } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleGoogleRedirectSignIn = async () => {
+    setIsSigningIn(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      setAuthError(mapAuthErrorToMessage(err));
       setIsSigningIn(false);
     }
   };
@@ -598,8 +656,10 @@ export default function App() {
     return (
       <AuthScreen
         onSignIn={handleGoogleSignIn}
+        onSignInRedirect={!isInsideIframe() ? handleGoogleRedirectSignIn : undefined}
         isSigningIn={isSigningIn}
         errorMsg={authError}
+        showOpenInNewTabHint={showOpenInNewTabHint}
         hasLocalDataToMigrate={hasLocalDataToMigrate}
         isDark={isDark}
         onToggleTheme={() => setIsDark((d) => !d)}
