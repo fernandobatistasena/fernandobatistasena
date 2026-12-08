@@ -340,11 +340,20 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     <section id="tab-reports" className="tab-content space-y-6">
       {/* Cabeçalho exclusivo para Impressão / PDF */}
       <div className="print-header hidden items-center justify-between pb-4 border-b-2 border-slate-800">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900">FSENA FINANCE — Relatório Financeiro Consolidado</h1>
-          <p id="printReportSubtitle" className="text-xs text-slate-600 mt-0.5">
-            Período analisado: {bounds.label}
-          </p>
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-[#f4f5f7] border border-slate-300 overflow-hidden shrink-0">
+            <img
+              src={`${import.meta.env.BASE_URL}assets/aistudio/FSENA_01b72fda.jpeg`}
+              alt="FSena Finance"
+              className="w-full h-full object-cover origin-[50%_29%] scale-[2.75]"
+            />
+          </div>
+          <div>
+            <h1 className="text-xl font-extrabold text-slate-900">FSENA FINANCE — Relatório Financeiro Consolidado</h1>
+            <p id="printReportSubtitle" className="text-xs text-slate-600 mt-0.5">
+              Período analisado: {bounds.label}
+            </p>
+          </div>
         </div>
         <div className="text-right text-xs text-slate-500">
           <p id="printReportGeneratedAt">

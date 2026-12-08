@@ -52,28 +52,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Logo FSena Finance */}
           <div className="h-16 flex items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/70 flex items-center justify-center shadow-xs shrink-0 p-1.5">
-                <svg viewBox="0 0 100 100" className="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-                  <defs>
-                    <linearGradient id="fsenaBlue" x1="0%" y1="100%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor="#081b33" />
-                      <stop offset="55%" stopColor="#134e8e" />
-                      <stop offset="100%" stopColor="#2980b9" />
-                    </linearGradient>
-                    <linearGradient id="fsenaSilver" x1="0%" y1="100%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor="#64748b" />
-                      <stop offset="50%" stopColor="#cbd5e1" />
-                      <stop offset="100%" stopColor="#f8fafc" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M16 42 C22 27, 36 24, 66 24 L56 36 C36 36, 28 38, 24 44 Z" fill="url(#fsenaBlue)" />
-                  <path d="M12 58 L46 58 L38 69 L8 69 Z" fill="url(#fsenaBlue)" />
-                  <path d="M26 88 C38 74, 48 54, 56 36 L66 24 C59 48, 46 72, 26 88 Z" fill="url(#fsenaBlue)" />
-                  <path
-                    d="M36 90 C56 76, 70 50, 77 22 L62 22 L89 8 L94 34 L85 26 C77 56, 61 80, 36 90 Z"
-                    fill="url(#fsenaSilver)"
-                  />
-                </svg>
+              <div className="w-10 h-10 rounded-xl bg-[#f4f5f7] border border-slate-200/80 dark:border-slate-700/70 overflow-hidden shadow-xs shrink-0">
+                <img
+                  src={`${import.meta.env.BASE_URL}assets/aistudio/FSENA_01b72fda.jpeg`}
+                  alt="FSena Finance"
+                  className="w-full h-full object-cover origin-[50%_29%] scale-[2.75]"
+                />
               </div>
               <div className="leading-tight">
                 <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white block">FSENA</span>

@@ -22,6 +22,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onToggleTheme,
 }) => {
   const currentUrl = typeof window !== 'undefined' ? window.location.href : '#';
+  const logoUrl = `${import.meta.env.BASE_URL}assets/aistudio/FSENA_01b72fda.jpeg`;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 relative">
@@ -36,34 +37,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xl p-8 space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/70 flex items-center justify-center shadow-xs p-2.5">
-            <svg viewBox="0 0 100 100" className="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <linearGradient id="fsenaAuthBlue" x1="0%" y1="100%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#081b33" />
-                  <stop offset="55%" stopColor="#134e8e" />
-                  <stop offset="100%" stopColor="#2980b9" />
-                </linearGradient>
-                <linearGradient id="fsenaAuthSilver" x1="0%" y1="100%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#64748b" />
-                  <stop offset="50%" stopColor="#cbd5e1" />
-                  <stop offset="100%" stopColor="#f8fafc" />
-                </linearGradient>
-              </defs>
-              <path d="M16 42 C22 27, 36 24, 66 24 L56 36 C36 36, 28 38, 24 44 Z" fill="url(#fsenaAuthBlue)" />
-              <path d="M12 58 L46 58 L38 69 L8 69 Z" fill="url(#fsenaAuthBlue)" />
-              <path d="M26 88 C38 74, 48 54, 56 36 L66 24 C59 48, 46 72, 26 88 Z" fill="url(#fsenaAuthBlue)" />
-              <path
-                d="M36 90 C56 76, 70 50, 77 22 L62 22 L89 8 L94 34 L85 26 C77 56, 61 80, 36 90 Z"
-                fill="url(#fsenaAuthSilver)"
-              />
-            </svg>
+          <div className="w-40 h-40 rounded-3xl bg-[#f4f5f7] border border-slate-200/80 dark:border-slate-700/70 shadow-sm overflow-hidden flex items-center justify-center">
+            <img
+              src={logoUrl}
+              alt="FSena Finance"
+              className="w-full h-full object-cover origin-center scale-[1.48]"
+            />
           </div>
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              FSENA <span className="text-sky-600 dark:text-sky-400 font-bold">FINANCE</span>
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            <h1 className="sr-only">FSENA FINANCE</h1>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
               Controle Financeiro Pessoal na Nuvem
             </p>
           </div>
