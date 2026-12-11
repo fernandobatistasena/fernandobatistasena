@@ -163,7 +163,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const isTransfer = txMode === 'transfer';
   const isCardTarget = targetRaw.startsWith('card:');
   const showCardInstallmentOption = !txId && !isPayableMode && txMode === 'expense' && isCardTarget;
-  const showStatusField = !isTransfer && !(txMode === 'expense' && !isPayableMode && !txId);
+  const showStatusField = !isTransfer && (isPayableMode || !!txId);
 
   const matchingCats =
     txMode === 'transfer' ? [] : appState.categories.filter((c) => c.type === txMode);
