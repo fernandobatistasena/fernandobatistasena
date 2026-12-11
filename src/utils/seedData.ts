@@ -65,7 +65,6 @@ export function createSeedData(): AppState {
 
   return {
     isSeedData: true,
-    profiles: [],
     accounts,
     cards,
     categories,

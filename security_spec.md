@@ -8,6 +8,7 @@
 5. **Temporal Integrity & Immutability**: `createdAt` must equal `request.time` on `create` and remain unchanged (`incoming().createdAt == existing().createdAt`) on `update`; `updatedAt` must equal `request.time` on both `create` and `update`.
 6. **Path & Field Bounds**: All IDs match `^[a-zA-Z0-9_\-]+$` (1..128 chars). Every string field has strict `.size()` bounds and regex checks where applicable. Profile PIN hashes only allow empty string or 64-char lowercase hex SHA-256 digests.
 7. **Secure List Queries**: Every `allow list` validates `userId == request.auth.uid && resource.data.ownerId == request.auth.uid` without calling `get()` or `exists()`.
+8. **Email Allowlist Gate**: Only `fernandobatistasena@gmail.com` (`email_verified == true`) or emails present in `/allowed_emails/{email}` with `active == true` may access `/users/{userId}` and its subcollections. Only the master owner may list, create, update, or delete `/allowed_emails/{email}`.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must All Return PERMISSION_DENIED)
 1. **Unauthenticated Workspace Read**: `GET /users/userA` with `request.auth == null`.
@@ -21,4 +22,4 @@
 9. **Client-Forged Timestamp**: `CREATE /users/userA/accounts/acc_1` with `createdAt` set to a past client timestamp instead of `request.time`.
 10. **Immutable Field Mutation**: `UPDATE /users/userA/transactions/tx_1` attempting to mutate `createdAt`, `id`, or `ownerId`.
 11. **Invalid Enum / Value Poisoning on Update**: `UPDATE /users/userA/transactions/tx_1` setting `status: "hacked"` or `amount: "100"`.
-12. **Blanket Collection Group / Root Access**: `LIST /users` or `GET /anything/else` by any authenticated user.
+12. **Unauthorized Gmail / Blanket Collection Access**: `CREATE /users/userC` signed in as an unapproved Gmail account, or `LIST /allowed_emails` by any non-master user.

@@ -4,7 +4,6 @@ import {
   formatDateBR,
   getTargetName,
   getTransactionsForMonth,
-  resolveTransactionAuthor,
   toISODate,
 } from '../utils/finance';
 
@@ -12,7 +11,6 @@ interface BackupViewProps {
   appState: AppState;
   selectedMonth: number;
   selectedYear: number;
-  isAdmin?: boolean;
   onRestoreState: (newState: AppState) => void;
   onShowToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -21,7 +19,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
   appState,
   selectedMonth,
   selectedYear,
-  isAdmin = true,
   onRestoreState,
   onShowToast,
 }) => {
@@ -37,9 +34,8 @@ export const BackupView: React.FC<BackupViewProps> = ({
       return;
     }
 
-    const headers = ['Data', 'Descrição', 'Tipo', 'Categoria', 'Conta/Cartão', 'Status', 'Responsável', 'Valor (R$)'];
+    const headers = ['Data', 'Descrição', 'Tipo', 'Categoria', 'Conta/Cartão', 'Status', 'Valor (R$)'];
     const rows = list.map((tx) => {
-      const authorName = resolveTransactionAuthor(tx, appState.profiles)?.name || '-';
       if (tx.isTransfer) {
         const fromAcc = appState.accounts.find((a) => a.id === tx.targetId)?.name || 'Origem';
         const toAcc = appState.accounts.find((a) => a.id === tx.transferPeerAccountId)?.name || 'Destino';
@@ -51,7 +47,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
           '"Transferência entre Contas"',
           `"${fromAcc} -> ${toAcc}"`,
           'Concluída',
-          `"${authorName.replace(/"/g, '""')}"`,
           valorFormatado,
         ].join(';');
       }
@@ -68,7 +63,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
         `"${cat}"`,
         `"${target}"`,
         status,
-        `"${authorName.replace(/"/g, '""')}"`,
         valorFormatado,
       ].join(';');
     });
@@ -98,11 +92,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
   };
 
   const handleImportJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!isAdmin) {
-      onShowToast('Apenas o Administrador pode restaurar backups completos.', 'error');
-      e.target.value = '';
-      return;
-    }
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
@@ -114,7 +103,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
         }
         onRestoreState({
           isSeedData: false,
-          profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
           accounts: parsed.accounts || [],
           cards: parsed.cards || [],
           categories: (parsed.categories || []).map(({ budget: _budget, ...rest }: Record<string, unknown>) => rest),
@@ -187,16 +175,10 @@ export const BackupView: React.FC<BackupViewProps> = ({
             >
               <i className="fa-solid fa-cloud-arrow-down mr-1.5"></i> Baixar Backup JSON
             </button>
-            {isAdmin ? (
-              <label className="flex-1 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors text-center cursor-pointer">
-                <i className="fa-solid fa-cloud-arrow-up mr-1.5"></i> Restaurar JSON
-                <input type="file" id="importJsonInput" accept=".json" onChange={handleImportJSON} className="hidden" />
-              </label>
-            ) : (
-              <span className="flex-1 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 text-xs font-semibold text-center cursor-not-allowed">
-                <i className="fa-solid fa-lock mr-1.5"></i> Restaurar (Admin)
-              </span>
-            )}
+            <label className="flex-1 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors text-center cursor-pointer">
+              <i className="fa-solid fa-cloud-arrow-up mr-1.5"></i> Restaurar JSON
+              <input type="file" id="importJsonInput" accept=".json" onChange={handleImportJSON} className="hidden" />
+            </label>
           </div>
         </div>
       </div>

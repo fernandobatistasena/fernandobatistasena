@@ -16,6 +16,7 @@ import {
 } from './firebase';
 import {
   Account,
+  AllowedEmail,
   AppState,
   Category,
   ConfirmState,
@@ -23,10 +24,8 @@ import {
   TabName,
   ToastItem,
   Transaction,
-  UserProfile,
 } from './types';
 import {
-  ACTIVE_PROFILE_KEY_PREFIX,
   formatBRL,
   generateId,
   getTargetName,
@@ -34,28 +33,31 @@ import {
   STORAGE_KEY,
   THEME_KEY,
 } from './utils/finance';
+import { isMasterOwnerEmail, MASTER_OWNER_EMAIL, normalizeEmail } from './utils/validation';
 import { createSeedData } from './utils/seedData';
 import {
+  checkUserEmailAccess,
   clearSeedInCloud,
   createTransactionsInCloud,
   deleteAccountFromCloud,
+  deleteAllowedEmailFromCloud,
   deleteCardFromCloud,
   deleteCategoryFromCloud,
   deleteTransactionsInCloud,
-  deleteUserProfileFromCloud,
   initializeUserWorkspaceIfNeeded,
   patchTransactionStatusInCloud,
   replaceWorkspaceInCloud,
   saveAccountToCloud,
+  saveAllowedEmailToCloud,
   saveCardToCloud,
   saveCategoryToCloud,
-  saveUserProfileToCloud,
+  subscribeAllowedEmails,
   subscribeUserFinanceData,
   updateTransactionInCloud,
   updateTransferPairInCloud,
 } from './services/firestoreSync';
 import { AuthScreen } from './components/AuthScreen';
-import { ProfileSelectorScreen } from './components/ProfileSelectorScreen';
+import { AccessDeniedScreen } from './components/AccessDeniedScreen';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { DashboardView } from './components/DashboardView';
@@ -79,12 +81,10 @@ import {
   TransactionModal,
   TransactionModalConfig,
   TransactionSaveAction,
-  UserProfileModal,
 } from './components/Modals';
 
 const EMPTY_APP_STATE: AppState = {
   isSeedData: false,
-  profiles: [],
   accounts: [],
   cards: [],
   categories: [],
@@ -106,6 +106,9 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [accessStatus, setAccessStatus] = useState<'checking' | 'allowed' | 'denied'>('checking');
+  const [deniedReason, setDeniedReason] = useState<'unverified' | 'not-listed' | 'disabled'>('not-listed');
+  const [isSwitchingGoogleAccount, setIsSwitchingGoogleAccount] = useState<boolean>(false);
   const [cloudReady, setCloudReady] = useState<boolean>(false);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -113,8 +116,7 @@ export default function App() {
   const [, setFatalError] = useState<Error | null>(null);
 
   const [appState, setAppState] = useState<AppState>(EMPTY_APP_STATE);
-  const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
-  const [isSwitchingProfile, setIsSwitchingProfile] = useState<boolean>(false);
+  const [allowedEmails, setAllowedEmails] = useState<AllowedEmail[]>([]);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
@@ -137,10 +139,6 @@ export default function App() {
   const [categoryModalState, setCategoryModalState] = useState<{ isOpen: boolean; category: Category | null }>({
     isOpen: false,
     category: null,
-  });
-  const [profileModalState, setProfileModalState] = useState<{ isOpen: boolean; profile: UserProfile | null }>({
-    isOpen: false,
-    profile: null,
   });
 
   const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -224,13 +222,13 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       setAuthReady(true);
+      setAccessStatus('checking');
+      setCloudReady(false);
       if (user) {
         setAuthError(null);
         setShowOpenInNewTabHint(false);
       } else {
-        setCloudReady(false);
-        setActiveProfileId(null);
-        setIsSwitchingProfile(false);
+        setAllowedEmails([]);
         setAppState(EMPTY_APP_STATE);
       }
     });
@@ -240,20 +238,39 @@ export default function App() {
     };
   }, [mapAuthErrorToMessage]);
 
-  // Initialize workspace & attach real-time Firestore listeners once signed in
+  // Verify Gmail authorization, initialize workspace, & attach real-time Firestore listeners
   useEffect(() => {
     if (!authReady || !currentUser) return;
 
     let cancelled = false;
     let unsubListeners: (() => void) | null = null;
+    let unsubAllowedEmails: (() => void) | null = null;
 
     const setupCloudWorkspace = async () => {
       try {
+        const access = await checkUserEmailAccess(currentUser.email, currentUser.emailVerified);
+        if (cancelled) return;
+
+        if (!access.allowed) {
+          setDeniedReason(access.reason);
+          setAccessStatus('denied');
+          return;
+        }
+
+        setAccessStatus('allowed');
+
+        if (isMasterOwnerEmail(currentUser.email)) {
+          unsubAllowedEmails = subscribeAllowedEmails((items) => {
+            if (!cancelled) {
+              setAllowedEmails(items);
+            }
+          });
+        }
+
         const localFallback = loadInitialState();
         const migratedLocal = await initializeUserWorkspaceIfNeeded(
           currentUser.uid,
-          localFallback,
-          currentUser.displayName
+          localFallback
         );
 
         if (cancelled) return;
@@ -271,7 +288,6 @@ export default function App() {
         }
 
         let loadedUser = false;
-        let loadedProfiles = false;
         let loadedAcc = false;
         let loadedCards = false;
         let loadedCats = false;
@@ -281,7 +297,6 @@ export default function App() {
           if (
             !cancelled &&
             loadedUser &&
-            loadedProfiles &&
             loadedAcc &&
             loadedCards &&
             loadedCats &&
@@ -295,11 +310,6 @@ export default function App() {
           onWorkspaceFlags: (isSeedData) => {
             loadedUser = true;
             setAppState((prev) => ({ ...prev, isSeedData }));
-            checkReady();
-          },
-          onProfiles: (profiles) => {
-            loadedProfiles = true;
-            setAppState((prev) => ({ ...prev, profiles }));
             checkReady();
           },
           onAccounts: (accounts) => {
@@ -337,49 +347,11 @@ export default function App() {
       if (unsubListeners) {
         unsubListeners();
       }
+      if (unsubAllowedEmails) {
+        unsubAllowedEmails();
+      }
     };
   }, [authReady, currentUser, showToast, surfaceFatalError]);
-
-  // Resolve active in-app user profile once profiles load from Firestore
-  useEffect(() => {
-    if (!cloudReady || !currentUser || appState.profiles.length === 0) return;
-
-    const activeProfs = appState.profiles.filter((p) => p.active);
-
-    if (activeProfileId) {
-      const stillValid = activeProfs.find((p) => p.id === activeProfileId);
-      if (!stillValid) {
-        setActiveProfileId(null);
-        try {
-          localStorage.removeItem(`${ACTIVE_PROFILE_KEY_PREFIX}${currentUser.uid}`);
-        } catch {
-          // ignore storage errors
-        }
-        showToast('O usuário selecionado foi desativado ou removido.', 'info');
-      }
-      return;
-    }
-
-    if (activeProfs.length === 0) {
-      const fallbackAdmin = appState.profiles.find((p) => p.role === 'admin') || appState.profiles[0];
-      if (fallbackAdmin) setActiveProfileId(fallbackAdmin.id);
-      return;
-    }
-
-    try {
-      const rememberedId = localStorage.getItem(`${ACTIVE_PROFILE_KEY_PREFIX}${currentUser.uid}`);
-      if (rememberedId && activeProfs.some((p) => p.id === rememberedId)) {
-        setActiveProfileId(rememberedId);
-        return;
-      }
-    } catch {
-      // ignore storage errors
-    }
-
-    if (activeProfs.length === 1 && !activeProfs[0].pinHash) {
-      setActiveProfileId(activeProfs[0].id);
-    }
-  }, [cloudReady, currentUser, appState.profiles, activeProfileId, showToast]);
 
   const handleGoogleSignIn = async () => {
     setIsSigningIn(true);
@@ -414,6 +386,20 @@ export default function App() {
     await logoutUser();
   };
 
+  const handleSwitchDeniedGoogleAccount = async () => {
+    setIsSwitchingGoogleAccount(true);
+    try {
+      await logoutUser();
+      await handleGoogleSignIn();
+    } finally {
+      setIsSwitchingGoogleAccount(false);
+    }
+  };
+
+  const handleSignOutDenied = async () => {
+    await logoutUser();
+  };
+
   const handleSelectTab = (tab: TabName) => {
     setCurrentTab(tab);
     setIsMobileSidebarOpen(false);
@@ -437,89 +423,48 @@ export default function App() {
     }
   };
 
-  const activeProfile =
-    appState.profiles.find((p) => p.id === activeProfileId && p.active) ||
-    (appState.profiles.every((p) => !p.active) ? appState.profiles[0] || null : null);
-  const isAdmin = activeProfile?.role === 'admin';
+  const isMasterOwner = isMasterOwnerEmail(currentUser?.email);
 
-  // Profile management actions
-  const handleSelectProfile = (profile: UserProfile, rememberDevice: boolean) => {
-    if (!currentUser) return;
+  const handleAddAllowedEmail = async (email: string, label: string): Promise<boolean> => {
+    if (!currentUser || !isMasterOwner) return false;
+    const normalized = normalizeEmail(email);
+    const existing = allowedEmails.find((item) => item.email === normalized);
     try {
-      const storageKey = `${ACTIVE_PROFILE_KEY_PREFIX}${currentUser.uid}`;
-      if (rememberDevice) {
-        localStorage.setItem(storageKey, profile.id);
-      } else {
-        localStorage.removeItem(storageKey);
-      }
-    } catch {
-      // ignore storage errors
+      await saveAllowedEmailToCloud(
+        currentUser.uid,
+        normalized,
+        label || existing?.label || '',
+        true,
+        !!existing
+      );
+      showToast(existing ? `Acesso de ${normalized} atualizado e liberado!` : `${normalized} liberado para acessar o sistema!`);
+      return true;
+    } catch (err) {
+      surfaceFatalError(err);
+      return false;
     }
-    setActiveProfileId(profile.id);
-    setIsSwitchingProfile(false);
-    showToast(`Conectado como ${profile.name}`, 'info');
   };
 
-  const handleSaveProfile = async (profile: UserProfile, isEdit: boolean) => {
-    if (!currentUser || !isAdmin) {
-      showToast('Apenas o Administrador pode gerenciar usuários.', 'error');
-      return;
-    }
+  const handleToggleAllowedEmail = async (entry: AllowedEmail): Promise<void> => {
+    if (!currentUser || !isMasterOwner) return;
     try {
-      await saveUserProfileToCloud(currentUser.uid, profile, isEdit);
-      setProfileModalState({ isOpen: false, profile: null });
-      showToast(isEdit ? 'Usuário atualizado com sucesso!' : `Usuário "${profile.name}" adicionado!`);
+      await saveAllowedEmailToCloud(currentUser.uid, entry.email, entry.label, !entry.active, true);
+      showToast(entry.active ? `Acesso de ${entry.email} bloqueado.` : `Acesso de ${entry.email} liberado!`, 'info');
     } catch (err) {
       surfaceFatalError(err);
     }
   };
 
-  const handleToggleProfileActive = async (profile: UserProfile) => {
-    if (!currentUser || !isAdmin) {
-      showToast('Apenas o Administrador pode alterar o status de usuários.', 'error');
-      return;
-    }
-    if (profile.id === activeProfile?.id && profile.active) {
-      showToast('Troque para outro usuário antes de desativar o perfil em uso.', 'info');
-      return;
-    }
-    const activeAdmins = appState.profiles.filter((p) => p.role === 'admin' && p.active);
-    if (profile.role === 'admin' && profile.active && activeAdmins.length <= 1) {
-      showToast('É necessário manter pelo menos um administrador ativo.', 'error');
-      return;
-    }
-    try {
-      await saveUserProfileToCloud(currentUser.uid, { ...profile, active: !profile.active }, true);
-      showToast(profile.active ? `${profile.name} foi desativado.` : `${profile.name} foi reativado.`, 'info');
-    } catch (err) {
-      surfaceFatalError(err);
-    }
-  };
-
-  const handleDeleteProfile = async (profile: UserProfile) => {
-    if (!currentUser || !isAdmin) {
-      showToast('Apenas o Administrador pode excluir usuários.', 'error');
-      return;
-    }
-    if (profile.id === activeProfile?.id) {
-      showToast('Você não pode excluir o usuário conectado no momento.', 'error');
-      return;
-    }
-    const totalAdmins = appState.profiles.filter((p) => p.role === 'admin');
-    if (profile.role === 'admin' && totalAdmins.length <= 1) {
-      showToast('Não é possível excluir o único administrador do sistema.', 'error');
-      return;
-    }
-
+  const handleDeleteAllowedEmail = async (entry: AllowedEmail): Promise<void> => {
+    if (!currentUser || !isMasterOwner) return;
     const ok = await showConfirm(
-      'Excluir Usuário',
-      `Deseja remover "${profile.name}" do controle de usuários? Os lançamentos já registrados em seu nome serão mantidos no histórico.`
+      'Remover E-mail Liberado',
+      `Deseja remover "${entry.email}" da lista? Esta conta Gmail não conseguirá mais entrar no sistema.`
     );
     if (!ok) return;
-
     try {
-      await deleteUserProfileFromCloud(currentUser.uid, profile.id);
-      showToast(`Usuário "${profile.name}" removido.`);
+      await deleteAllowedEmailFromCloud(entry.email);
+      showToast(`${entry.email} removido da lista de acesso.`);
     } catch (err) {
       surfaceFatalError(err);
     }
@@ -528,10 +473,6 @@ export default function App() {
   // Seed actions
   const handleClearSeed = async () => {
     if (!currentUser) return;
-    if (!isAdmin) {
-      showToast('Apenas administradores podem limpar os dados de exemplo.', 'error');
-      return;
-    }
     const ok = await showConfirm(
       'Limpar Dados de Exemplo',
       'Isso apagará todas as transações, contas e cartões fictícios para você começar do zero (mantendo apenas as categorias padrão). Continuar?'
@@ -554,7 +495,7 @@ export default function App() {
   };
 
   const handleRestoreSeed = async () => {
-    if (!currentUser || !isAdmin) return;
+    if (!currentUser) return;
     const seeded = createSeedData();
     try {
       await replaceWorkspaceInCloud(currentUser.uid, seeded, true);
@@ -617,10 +558,6 @@ export default function App() {
 
   const handleDeleteAllOpenPayables = async () => {
     if (!currentUser) return;
-    if (!isAdmin) {
-      showToast('Apenas administradores podem excluir contas em aberto em massa.', 'error');
-      return;
-    }
     const openPayables = appState.transactions.filter(
       (tx) => tx.type === 'expense' && !tx.isTransfer && tx.status === 'pending'
     );
@@ -805,10 +742,6 @@ export default function App() {
 
   const handleRestoreBackupState = async (newState: AppState) => {
     if (!currentUser) return;
-    if (!isAdmin) {
-      showToast('Apenas administradores podem restaurar backups completos.', 'error');
-      return;
-    }
     try {
       await replaceWorkspaceInCloud(currentUser.uid, newState, false);
     } catch (err) {
@@ -842,6 +775,29 @@ export default function App() {
     );
   }
 
+  if (accessStatus === 'checking') {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 gap-3">
+        <i className="fa-solid fa-shield-halved fa-pulse text-2xl text-indigo-600 dark:text-indigo-400"></i>
+        <p className="text-xs font-medium text-slate-600 dark:text-slate-300">Verificando autorização da conta...</p>
+      </div>
+    );
+  }
+
+  if (accessStatus === 'denied') {
+    return (
+      <AccessDeniedScreen
+        userEmail={currentUser.email}
+        reason={deniedReason}
+        isSwitching={isSwitchingGoogleAccount}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((d) => !d)}
+        onSwitchAccount={() => void handleSwitchDeniedGoogleAccount()}
+        onSignOut={() => void handleSignOutDenied()}
+      />
+    );
+  }
+
   if (!cloudReady) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 gap-3">
@@ -851,38 +807,11 @@ export default function App() {
     );
   }
 
-  if (isSwitchingProfile || !activeProfile) {
-    return (
-      <>
-        <ProfileSelectorScreen
-          profiles={appState.profiles}
-          userEmail={currentUser.email}
-          userDisplayName={currentUser.displayName}
-          isDark={isDark}
-          onToggleTheme={() => setIsDark((d) => !d)}
-          onSelectProfile={handleSelectProfile}
-          onLogoutGoogle={handleLogout}
-          canCancelSwitch={isSwitchingProfile && !!activeProfile}
-          onCancelSwitch={() => setIsSwitchingProfile(false)}
-        />
-        <ConfirmModal confirmState={confirmState} onResult={handleConfirmResult} />
-        <ToastContainer toasts={toasts} />
-      </>
-    );
-  }
-
   const pendingPayablesCount = appState.transactions.filter(
     (tx) => tx.type === 'expense' && !tx.isTransfer && tx.status === 'pending'
   ).length;
-  const activeProfilesCount = appState.profiles.filter((p) => p.active).length;
+  const allowedEmailsCount = allowedEmails.filter((item) => item.active).length + 1;
   const isEmptyData = appState.transactions.length === 0 && appState.accounts.length === 0;
-
-  const editingProfileObj = profileModalState.profile;
-  const isEditingLastActiveAdmin =
-    !!editingProfileObj &&
-    editingProfileObj.role === 'admin' &&
-    editingProfileObj.active &&
-    appState.profiles.filter((p) => p.role === 'admin' && p.active).length <= 1;
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row">
@@ -892,10 +821,8 @@ export default function App() {
         isOpenMobile={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         pendingPayablesCount={pendingPayablesCount}
-        activeProfilesCount={activeProfilesCount}
-        activeProfile={activeProfile}
-        onSwitchProfile={() => setIsSwitchingProfile(true)}
-        isAdmin={isAdmin}
+        isMasterOwner={isMasterOwner}
+        allowedEmailsCount={allowedEmailsCount}
         isSeedData={appState.isSeedData}
         isEmptyData={isEmptyData}
         onClearSeed={handleClearSeed}
@@ -931,8 +858,6 @@ export default function App() {
               });
             }
           }}
-          activeProfile={activeProfile}
-          onSwitchProfile={() => setIsSwitchingProfile(true)}
           isDark={isDark}
           onToggleTheme={() => setIsDark((d) => !d)}
         />
@@ -977,7 +902,6 @@ export default function App() {
               appState={appState}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
-              isAdmin={isAdmin}
               onAddPayable={() => setTxModalConfig({ isOpen: true, txId: null, isPayableMode: true })}
               onDeleteAllOpen={handleDeleteAllOpenPayables}
               onOpenPayBill={handleOpenPayBill}
@@ -1053,24 +977,23 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'users' && (
+          {currentTab === 'users' && isMasterOwner && (
             <UsersView
+              masterOwnerEmail={MASTER_OWNER_EMAIL}
+              allowedEmails={allowedEmails}
+              onAddAllowedEmail={handleAddAllowedEmail}
+              onToggleAllowedEmail={handleToggleAllowedEmail}
+              onDeleteAllowedEmail={handleDeleteAllowedEmail}
+            />
+          )}
+
+          {currentTab === 'users' && !isMasterOwner && (
+            <DashboardView
               appState={appState}
-              activeProfile={activeProfile}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
-              isAdmin={isAdmin}
-              onAddProfile={() => setProfileModalState({ isOpen: true, profile: null })}
-              onEditProfile={(profile) => setProfileModalState({ isOpen: true, profile })}
-              onToggleProfileActive={handleToggleProfileActive}
-              onDeleteProfile={handleDeleteProfile}
-              onSwitchToProfile={(profile) => {
-                if (profile.pinHash) {
-                  setIsSwitchingProfile(true);
-                } else {
-                  handleSelectProfile(profile, true);
-                }
-              }}
+              isDark={isDark}
+              onSwitchTab={handleSelectTab}
             />
           )}
 
@@ -1079,7 +1002,6 @@ export default function App() {
               appState={appState}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
-              isAdmin={isAdmin}
               onRestoreState={handleRestoreBackupState}
               onShowToast={showToast}
             />
@@ -1091,7 +1013,6 @@ export default function App() {
       <TransactionModal
         config={txModalConfig}
         appState={appState}
-        activeProfile={activeProfile}
         onClose={() => setTxModalConfig({ isOpen: false, txId: null })}
         onSave={handleSaveTransactions}
         onShowToast={showToast}
@@ -1131,15 +1052,6 @@ export default function App() {
         editingCategory={categoryModalState.category}
         onClose={() => setCategoryModalState({ isOpen: false, category: null })}
         onSave={handleSaveCategory}
-      />
-
-      <UserProfileModal
-        isOpen={profileModalState.isOpen}
-        editingProfile={profileModalState.profile}
-        isLastActiveAdmin={isEditingLastActiveAdmin}
-        onClose={() => setProfileModalState({ isOpen: false, profile: null })}
-        onSave={handleSaveProfile}
-        onShowToast={showToast}
       />
 
       <ConfirmModal confirmState={confirmState} onResult={handleConfirmResult} />

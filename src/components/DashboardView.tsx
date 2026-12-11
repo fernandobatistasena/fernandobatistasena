@@ -9,7 +9,6 @@ import {
   getTargetName,
   getTransactionsForMonth,
   MONTH_NAMES_SHORT,
-  resolveTransactionAuthor,
   toISODate,
 } from '../utils/finance';
 
@@ -440,7 +439,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   color: '#64748b',
                 };
                 const sourceName = getTargetName(tx, appState.accounts, appState.cards);
-                const author = resolveTransactionAuthor(tx, appState.profiles);
                 const isIncome = tx.type === 'income';
                 return (
                   <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
@@ -455,7 +453,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">{tx.description}</p>
                         <p className="text-[11px] text-slate-400 truncate">
                           {formatDateBR(tx.date)} • {cat.name} • {sourceName}
-                          {author ? ` • ${author.name}` : ''}
                         </p>
                       </div>
                     </div>
@@ -569,56 +566,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          {appState.profiles.length > 1 && (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="font-bold text-base text-slate-900 dark:text-white">Movimento por Usuário (Mês)</h2>
-                <button
-                  type="button"
-                  onClick={() => onSwitchTab('users')}
-                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
-                >
-                  Usuários
-                </button>
-              </div>
-              <div className="space-y-2.5">
-                {appState.profiles.map((prof) => {
-                  const profTxs = monthTxs.filter(
-                    (t) => !t.isInstallmentParent && !t.isTransfer && t.createdByProfileId === prof.id
-                  );
-                  const profIn = profTxs
-                    .filter((t) => t.type === 'income')
-                    .reduce((s, t) => s + Number(t.amount), 0);
-                  const profOut = profTxs
-                    .filter((t) => t.type === 'expense')
-                    .reduce((s, t) => s + Number(t.amount), 0);
-                  return (
-                    <div
-                      key={prof.id}
-                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-3 h-3 rounded-full shrink-0"
-                          style={{ backgroundColor: prof.avatarColor || '#4f46e5' }}
-                        ></span>
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                            {prof.name}
-                          </p>
-                          <p className="text-[10px] text-slate-400">{profTxs.length} lançamento(s)</p>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0 text-[11px] font-bold">
-                        <span className="text-emerald-600 dark:text-emerald-400 block">+{formatBRL(profIn)}</span>
-                        <span className="text-rose-600 dark:text-rose-400 block">-{formatBRL(profOut)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </section>

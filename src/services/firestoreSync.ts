@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -14,15 +15,19 @@ import {
   DocumentReference,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { Account, AppState, Category, CreditCard, Transaction, UserProfile } from '../types';
+import { Account, AllowedEmail, AppState, Category, CreditCard, Transaction } from '../types';
 import { createSeedData } from '../utils/seedData';
 import {
+  isMasterOwnerEmail,
+  isValidEmailFormat,
+  MASTER_OWNER_EMAIL,
+  normalizeEmail,
   sanitizeAccountForCloud,
+  sanitizeAllowedEmailForCloud,
   sanitizeCardForCloud,
   sanitizeCategoryForCloud,
   sanitizeId,
   sanitizeTransactionForCloud,
-  sanitizeUserProfileForCloud,
 } from '../utils/validation';
 
 const BATCH_CHUNK_SIZE = 400;
@@ -50,20 +55,9 @@ function userPath(uid: string): string {
 
 function subcollectionPath(
   uid: string,
-  sub: 'profiles' | 'accounts' | 'cards' | 'categories' | 'transactions'
+  sub: 'accounts' | 'cards' | 'categories' | 'transactions'
 ): string {
   return `users/${uid}/${sub}`;
-}
-
-function mapDocToUserProfile(data: Record<string, unknown>, docId: string): UserProfile {
-  return {
-    id: String(data.id || docId),
-    name: String(data.name || 'Usuário'),
-    role: data.role === 'admin' ? 'admin' : 'member',
-    avatarColor: String(data.avatarColor || '#4f46e5'),
-    pinHash: String(data.pinHash || ''),
-    active: data.active !== false,
-  };
 }
 
 function mapDocToAccount(data: Record<string, unknown>, docId: string): Account {
@@ -127,22 +121,9 @@ function mapDocToTransaction(data: Record<string, unknown>, docId: string): Tran
   };
 }
 
-export function buildDefaultAdminProfile(displayName?: string | null): UserProfile {
-  const cleanName = String(displayName || '').trim().slice(0, 60) || 'Administrador';
-  return {
-    id: 'prof_admin',
-    name: cleanName,
-    role: 'admin',
-    avatarColor: '#4f46e5',
-    pinHash: '',
-    active: true,
-  };
-}
-
 export async function initializeUserWorkspaceIfNeeded(
   uid: string,
-  localFallbackState: AppState | null,
-  defaultAdminName?: string | null
+  localFallbackState: AppState | null
 ): Promise<boolean> {
   const path = userPath(uid);
   const userRef = doc(db, 'users', uid);
@@ -155,24 +136,10 @@ export async function initializeUserWorkspaceIfNeeded(
   }
 
   if (snap.exists()) {
-    const profilesPath = subcollectionPath(uid, 'profiles');
-    try {
-      const q = query(collection(db, 'users', uid, 'profiles'), where('ownerId', '==', uid), limit(1));
-      const profSnap = await getDocs(q);
-      if (profSnap.empty) {
-        await saveUserProfileToCloud(uid, buildDefaultAdminProfile(defaultAdminName), false);
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, profilesPath);
-    }
     return false;
   }
 
   const initialState = localFallbackState || createSeedData();
-  const initialProfiles =
-    initialState.profiles && initialState.profiles.length > 0
-      ? initialState.profiles
-      : [buildDefaultAdminProfile(defaultAdminName)];
 
   try {
     await setDoc(userRef, {
@@ -185,7 +152,7 @@ export async function initializeUserWorkspaceIfNeeded(
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 
-  await writeFullWorkspaceCollections(uid, { ...initialState, profiles: initialProfiles }, false);
+  await writeFullWorkspaceCollections(uid, initialState, false);
   return !!localFallbackState;
 }
 
@@ -197,23 +164,9 @@ async function writeFullWorkspaceCollections(
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
 
   // Map old IDs -> sanitized IDs so references remain intact even for imported backups
-  const profIdMap = new Map<string, string>();
   const accIdMap = new Map<string, string>();
   const cardIdMap = new Map<string, string>();
   const catIdMap = new Map<string, string>();
-
-  (state.profiles || []).forEach((prof) => {
-    const clean = sanitizeUserProfileForCloud(prof, uid);
-    profIdMap.set(prof.id, clean.id);
-    const ref = doc(db, 'users', uid, 'profiles', clean.id);
-    ops.push((batch) =>
-      batch.set(ref, {
-        ...clean,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      })
-    );
-  });
 
   state.accounts.forEach((acc) => {
     const clean = sanitizeAccountForCloud(acc, uid);
@@ -265,9 +218,6 @@ async function writeFullWorkspaceCollections(
     const mappedPeerId = tx.transferPeerAccountId
       ? accIdMap.get(tx.transferPeerAccountId) || tx.transferPeerAccountId
       : '';
-    const mappedProfileId = tx.createdByProfileId
-      ? profIdMap.get(tx.createdByProfileId) || tx.createdByProfileId
-      : '';
 
     const clean = sanitizeTransactionForCloud(
       {
@@ -275,7 +225,6 @@ async function writeFullWorkspaceCollections(
         targetId: mappedTargetId,
         categoryId: mappedCatId,
         transferPeerAccountId: mappedPeerId,
-        createdByProfileId: mappedProfileId,
       },
       uid
     );
@@ -296,7 +245,6 @@ async function writeFullWorkspaceCollections(
 
 export interface WorkspaceListeners {
   onWorkspaceFlags: (isSeedData: boolean) => void;
-  onProfiles: (profiles: UserProfile[]) => void;
   onAccounts: (accounts: Account[]) => void;
   onCards: (cards: CreditCard[]) => void;
   onCategories: (categories: Category[]) => void;
@@ -305,7 +253,6 @@ export interface WorkspaceListeners {
 
 export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListeners): () => void {
   const userRef = doc(db, 'users', uid);
-  const profQuery = query(collection(db, 'users', uid, 'profiles'), where('ownerId', '==', uid));
   const accQuery = query(collection(db, 'users', uid, 'accounts'), where('ownerId', '==', uid));
   const cardQuery = query(collection(db, 'users', uid, 'cards'), where('ownerId', '==', uid));
   const catQuery = query(collection(db, 'users', uid, 'categories'), where('ownerId', '==', uid));
@@ -321,17 +268,6 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
     },
     (error) => {
       handleFirestoreError(error, OperationType.GET, userPath(uid));
-    }
-  );
-
-  const unsubProfiles = onSnapshot(
-    profQuery,
-    (snap) => {
-      const items = snap.docs.map((d) => mapDocToUserProfile(d.data(), d.id));
-      callbacks.onProfiles(items);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, subcollectionPath(uid, 'profiles'));
     }
   );
 
@@ -381,53 +317,11 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
 
   return () => {
     unsubUser();
-    unsubProfiles();
     unsubAccounts();
     unsubCards();
     unsubCategories();
     unsubTransactions();
   };
-}
-
-export async function saveUserProfileToCloud(
-  uid: string,
-  profile: UserProfile,
-  isEdit: boolean
-): Promise<void> {
-  const clean = sanitizeUserProfileForCloud(profile, uid);
-  const path = `${subcollectionPath(uid, 'profiles')}/${clean.id}`;
-  const ref = doc(db, 'users', uid, 'profiles', clean.id);
-
-  try {
-    if (isEdit) {
-      await updateDoc(ref, {
-        name: clean.name,
-        role: clean.role,
-        avatarColor: clean.avatarColor,
-        pinHash: clean.pinHash,
-        active: clean.active,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(ref, {
-        ...clean,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
-  }
-}
-
-export async function deleteUserProfileFromCloud(uid: string, profileId: string): Promise<void> {
-  const cleanId = sanitizeId(profileId, 'prof');
-  const path = `${subcollectionPath(uid, 'profiles')}/${cleanId}`;
-  try {
-    await commitBatchOps([(b) => b.delete(doc(db, 'users', uid, 'profiles', cleanId))], OperationType.DELETE, path);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
 }
 
 export async function saveAccountToCloud(uid: string, account: Account, isEdit: boolean): Promise<void> {
@@ -649,7 +543,7 @@ export async function deleteTransactionsInCloud(uid: string, txIds: string[]): P
 
 async function deleteAllDocsInSubcollections(
   uid: string,
-  subs: Array<'profiles' | 'accounts' | 'cards' | 'categories' | 'transactions'>
+  subs: Array<'accounts' | 'cards' | 'categories' | 'transactions'>
 ): Promise<void> {
   const refsToDelete: DocumentReference[] = [];
 
@@ -700,17 +594,8 @@ export async function replaceWorkspaceInCloud(
   nextState: AppState,
   isSeedData: boolean
 ): Promise<void> {
-  const hasIncomingProfiles = Array.isArray(nextState.profiles) && nextState.profiles.length > 0;
-  const subsToDelete: Array<'profiles' | 'accounts' | 'cards' | 'categories' | 'transactions'> = hasIncomingProfiles
-    ? ['profiles', 'accounts', 'cards', 'categories', 'transactions']
-    : ['accounts', 'cards', 'categories', 'transactions'];
-
-  await deleteAllDocsInSubcollections(uid, subsToDelete);
-  await writeFullWorkspaceCollections(
-    uid,
-    hasIncomingProfiles ? nextState : { ...nextState, profiles: [] },
-    true
-  );
+  await deleteAllDocsInSubcollections(uid, ['accounts', 'cards', 'categories', 'transactions']);
+  await writeFullWorkspaceCollections(uid, nextState, true);
 
   try {
     await updateDoc(doc(db, 'users', uid), {
@@ -721,3 +606,111 @@ export async function replaceWorkspaceInCloud(
     handleFirestoreError(error, OperationType.UPDATE, userPath(uid));
   }
 }
+
+export type EmailAccessCheckResult =
+  | { allowed: true }
+  | { allowed: false; reason: 'unverified' | 'not-listed' | 'disabled' };
+
+export async function checkUserEmailAccess(
+  email?: string | null,
+  emailVerified?: boolean
+): Promise<EmailAccessCheckResult> {
+  const normalized = normalizeEmail(email);
+  if (!normalized || !emailVerified) {
+    return { allowed: false, reason: 'unverified' };
+  }
+  if (isMasterOwnerEmail(normalized)) {
+    return { allowed: true };
+  }
+  if (!isValidEmailFormat(normalized)) {
+    return { allowed: false, reason: 'not-listed' };
+  }
+
+  const path = `allowed_emails/${normalized}`;
+  try {
+    const snap = await getDoc(doc(db, 'allowed_emails', normalized));
+    if (!snap.exists()) {
+      return { allowed: false, reason: 'not-listed' };
+    }
+    const data = snap.data();
+    if (data.active !== true) {
+      return { allowed: false, reason: 'disabled' };
+    }
+    return { allowed: true };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+function mapDocToAllowedEmail(data: Record<string, unknown>, docId: string): AllowedEmail {
+  return {
+    email: normalizeEmail(data.email || docId),
+    label: String(data.label || ''),
+    active: data.active === true,
+    addedByUid: String(data.addedByUid || ''),
+    addedByEmail: normalizeEmail(data.addedByEmail || MASTER_OWNER_EMAIL),
+  };
+}
+
+export function subscribeAllowedEmails(onChange: (items: AllowedEmail[]) => void): () => void {
+  const q = query(
+    collection(db, 'allowed_emails'),
+    where('addedByEmail', '==', MASTER_OWNER_EMAIL),
+    limit(200)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => mapDocToAllowedEmail(d.data(), d.id))
+        .sort((a, b) => a.email.localeCompare(b.email));
+      onChange(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'allowed_emails');
+    }
+  );
+}
+
+export async function saveAllowedEmailToCloud(
+  uid: string,
+  rawEmail: string,
+  label: string,
+  active: boolean,
+  isEdit: boolean
+): Promise<void> {
+  const clean = sanitizeAllowedEmailForCloud(rawEmail, label, active, uid);
+  const path = `allowed_emails/${clean.email}`;
+  const ref = doc(db, 'allowed_emails', clean.email);
+
+  try {
+    if (isEdit) {
+      await updateDoc(ref, {
+        label: clean.label,
+        active: clean.active,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteAllowedEmailFromCloud(rawEmail: string): Promise<void> {
+  const normalized = normalizeEmail(rawEmail);
+  if (!isValidEmailFormat(normalized)) return;
+  const path = `allowed_emails/${normalized}`;
+  try {
+    await deleteDoc(doc(db, 'allowed_emails', normalized));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

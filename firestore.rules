@@ -13,6 +13,13 @@ service cloud.firestore {
       return id is string && id.size() <= 128 && id.matches('^(|[a-zA-Z0-9_\\-]+)$');
     }
 
+    function isValidEmailId(emailId) {
+      return emailId is string
+        && emailId.size() >= 5
+        && emailId.size() <= 128
+        && emailId.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function isValidColor(color) {
       return color is string && color.size() >= 4 && color.size() <= 20 && color.matches('^#[0-9a-fA-F]{6}$');
     }
@@ -37,8 +44,26 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isMasterOwner() {
+      return isVerifiedUser()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'fernandobatistasena@gmail.com';
+    }
+
+    function isAllowedEmail() {
+      return isMasterOwner()
+        || (
+          isVerifiedUser()
+          && ('email' in request.auth.token)
+          && request.auth.token.email is string
+          && exists(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower()))
+          && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.active == true
+        );
+    }
+
     function isOwner(userId) {
-      return isVerifiedUser() && request.auth.uid == userId;
+      return isAllowedEmail() && request.auth.uid == userId;
     }
 
     function hasValidWorkspaceParent(userId) {
@@ -167,6 +192,46 @@ service cloud.firestore {
         && (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 60))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidAllowedEmail(data, emailId) {
+      return data.keys().hasAll(['email', 'label', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'label', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
+        && isValidEmailId(data.email)
+        && data.email == emailId
+        && data.label is string && data.label.size() <= 60
+        && data.active is bool
+        && isValidId(data.addedByUid)
+        && data.addedByUid == request.auth.uid
+        && data.addedByEmail is string
+        && data.addedByEmail == 'fernandobatistasena@gmail.com'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /allowed_emails/{emailId} {
+      allow get: if isValidEmailId(emailId)
+        && isVerifiedUser()
+        && (
+          isMasterOwner()
+          || (('email' in request.auth.token) && request.auth.token.email is string && request.auth.token.email.lower() == emailId)
+        );
+      allow list: if isMasterOwner() && existing().addedByEmail == 'fernandobatistasena@gmail.com';
+      allow create: if isValidEmailId(emailId)
+        && isMasterOwner()
+        && isValidAllowedEmail(incoming(), emailId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidEmailId(emailId)
+        && isMasterOwner()
+        && isValidAllowedEmail(incoming(), emailId)
+        && incoming().email == existing().email
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().addedByEmail == existing().addedByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'active', 'updatedAt']);
+      allow delete: if isValidEmailId(emailId) && isMasterOwner();
     }
 
     match /users/{userId} {

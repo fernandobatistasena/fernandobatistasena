@@ -12,15 +12,13 @@ export type TabName =
 
 export type TransactionType = 'expense' | 'income';
 export type TransactionStatus = 'paid' | 'pending';
-export type UserRole = 'admin' | 'member';
 
-export interface UserProfile {
-  id: string;
-  name: string;
-  role: UserRole;
-  avatarColor: string;
-  pinHash?: string;
+export interface AllowedEmail {
+  email: string;
+  label: string;
   active: boolean;
+  addedByUid: string;
+  addedByEmail: string;
 }
 
 export interface Account {
@@ -73,7 +71,6 @@ export interface Transaction {
 
 export interface AppState {
   isSeedData: boolean;
-  profiles: UserProfile[];
   accounts: Account[];
   cards: CreditCard[];
   categories: Category[];

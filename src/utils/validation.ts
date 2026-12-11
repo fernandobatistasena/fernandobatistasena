@@ -1,4 +1,4 @@
-import { Account, Category, CreditCard, Transaction, UserProfile } from '../types';
+import { Account, Category, CreditCard, Transaction } from '../types';
 import { generateId, toISODate } from './finance';
 
 export const VALIDATION_LIMITS = {
@@ -10,6 +10,9 @@ export const VALIDATION_LIMITS = {
   ICON_REGEX: /^fa-[a-z0-9-]+$/,
   PIN_HASH_REGEX: /^(|[a-f0-9]{64})$/,
   PROFILE_NAME_MAX: 60,
+  EMAIL_MAX: 128,
+  EMAIL_LABEL_MAX: 60,
+  EMAIL_REGEX: /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/,
   ACCOUNT_NAME_MAX: 80,
   ACCOUNT_TYPE_MAX: 50,
   PIX_KEY_MAX: 140,
@@ -21,6 +24,21 @@ export const VALIDATION_LIMITS = {
   MAX_AMOUNT: 999999999,
   MIN_BALANCE: -999999999,
 } as const;
+
+export const MASTER_OWNER_EMAIL = 'fernandobatistasena@gmail.com';
+
+export function normalizeEmail(raw: unknown): string {
+  return String(raw || '').trim().toLowerCase();
+}
+
+export function isValidEmailFormat(raw: unknown): boolean {
+  const email = normalizeEmail(raw);
+  return email.length >= 5 && email.length <= VALIDATION_LIMITS.EMAIL_MAX && VALIDATION_LIMITS.EMAIL_REGEX.test(email);
+}
+
+export function isMasterOwnerEmail(email?: string | null): boolean {
+  return normalizeEmail(email) === MASTER_OWNER_EMAIL;
+}
 
 export function sanitizeId(raw: unknown, fallbackPrefix = 'id'): string {
   const cleaned = String(raw || '')
@@ -123,16 +141,6 @@ export interface CloudTransactionPayload {
   createdByName: string;
 }
 
-export interface CloudUserProfilePayload {
-  id: string;
-  ownerId: string;
-  name: string;
-  role: 'admin' | 'member';
-  avatarColor: string;
-  pinHash: string;
-  active: boolean;
-}
-
 export function sanitizeAccountForCloud(account: Account, ownerId: string): CloudAccountPayload {
   return {
     id: sanitizeId(account.id, 'acc'),
@@ -209,23 +217,29 @@ export function sanitizeTransactionForCloud(tx: Transaction, ownerId: string): C
   };
 }
 
-export function sanitizeUserProfileForCloud(
-  profile: UserProfile,
-  ownerId: string
-): CloudUserProfilePayload {
-  const rawHash = String(profile.pinHash || '').trim().toLowerCase();
-  const safeHash = VALIDATION_LIMITS.PIN_HASH_REGEX.test(rawHash) ? rawHash : '';
+export interface CloudAllowedEmailPayload {
+  email: string;
+  label: string;
+  active: boolean;
+  addedByUid: string;
+  addedByEmail: string;
+}
 
+export function sanitizeAllowedEmailForCloud(
+  rawEmail: string,
+  label: string,
+  active: boolean,
+  addedByUid: string
+): CloudAllowedEmailPayload {
+  const email = normalizeEmail(rawEmail).slice(0, VALIDATION_LIMITS.EMAIL_MAX);
+  if (!isValidEmailFormat(email)) {
+    throw new Error('Informe um e-mail Gmail válido.');
+  }
   return {
-    id: sanitizeId(profile.id, 'prof'),
-    ownerId,
-    name: (String(profile.name || 'Usuário').trim() || 'Usuário').slice(
-      0,
-      VALIDATION_LIMITS.PROFILE_NAME_MAX
-    ),
-    role: profile.role === 'admin' ? 'admin' : 'member',
-    avatarColor: sanitizeColor(profile.avatarColor, '#4f46e5'),
-    pinHash: safeHash,
-    active: profile.active !== false,
+    email,
+    label: String(label || '').trim().slice(0, VALIDATION_LIMITS.EMAIL_LABEL_MAX),
+    active,
+    addedByUid: sanitizeId(addedByUid, 'uid'),
+    addedByEmail: MASTER_OWNER_EMAIL,
   };
 }
