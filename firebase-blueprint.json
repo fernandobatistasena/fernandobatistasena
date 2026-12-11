@@ -31,7 +31,7 @@
     },
     "SharedSystem": {
       "title": "SharedSystem",
-      "description": "Shared financial system workspace bound to one or more authorized Gmail accounts.",
+      "description": "Isolated client company/system workspace managed by the Master owner and administered by its designated company admin.",
       "type": "object",
       "properties": {
         "id": {
@@ -44,6 +44,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 80
+        },
+        "active": {
+          "type": "boolean"
         },
         "isSeedData": {
           "type": "boolean"
@@ -68,11 +71,11 @@
           "format": "date-time"
         }
       },
-      "required": ["id", "name", "isSeedData", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+      "required": ["id", "name", "active", "isSeedData", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
     },
     "Account": {
       "title": "Account",
-      "description": "Bank account, digital wallet, or cash account belonging to a personal or shared workspace.",
+      "description": "Bank account, digital wallet, or cash account belonging to a personal or company workspace.",
       "type": "object",
       "properties": {
         "id": {
@@ -123,7 +126,7 @@
     },
     "CreditCard": {
       "title": "CreditCard",
-      "description": "Credit card configuration belonging to a personal or shared workspace.",
+      "description": "Credit card configuration belonging to a personal or company workspace.",
       "type": "object",
       "properties": {
         "id": {
@@ -171,7 +174,7 @@
     },
     "Category": {
       "title": "Category",
-      "description": "Expense or income category belonging to a personal or shared workspace.",
+      "description": "Expense or income category belonging to a personal or company workspace.",
       "type": "object",
       "properties": {
         "id": {
@@ -347,7 +350,7 @@
     },
     "AllowedEmail": {
       "title": "AllowedEmail",
-      "description": "Allowlisted Google email authorized by the system owner, optionally bound to a SharedSystem.",
+      "description": "Allowlisted Google email bound to a SharedSystem with either admin (client owner) or member (secondary) role.",
       "type": "object",
       "properties": {
         "email": {
@@ -365,6 +368,10 @@
           "maxLength": 128,
           "pattern": "^(|[a-zA-Z0-9_\\-]+)$"
         },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"]
+        },
         "active": {
           "type": "boolean"
         },
@@ -377,7 +384,8 @@
         "addedByEmail": {
           "type": "string",
           "minLength": 5,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
         },
         "createdAt": {
           "type": "string",
@@ -388,33 +396,33 @@
           "format": "date-time"
         }
       },
-      "required": ["email", "label", "systemId", "active", "addedByUid", "addedByEmail", "createdAt", "updatedAt"]
+      "required": ["email", "label", "systemId", "role", "active", "addedByUid", "addedByEmail", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/allowed_emails/{emailId}": {
       "schema": { "$ref": "#/entities/AllowedEmail" },
-      "description": "Owner-managed email allowlist controlling which Google accounts may sign in and which shared system they belong to."
+      "description": "Multi-tenant allowlist mapping each client Gmail to a SharedSystem and role (admin or member)."
     },
     "/systems/{systemId}": {
       "schema": { "$ref": "#/entities/SharedSystem" },
-      "description": "Shared financial systems managed by the master owner."
+      "description": "Isolated client company workspaces managed by Master."
     },
     "/systems/{systemId}/accounts/{accountId}": {
       "schema": { "$ref": "#/entities/Account" },
-      "description": "Shared system bank accounts and wallets."
+      "description": "Company bank accounts and wallets."
     },
     "/systems/{systemId}/cards/{cardId}": {
       "schema": { "$ref": "#/entities/CreditCard" },
-      "description": "Shared system credit cards."
+      "description": "Company credit cards."
     },
     "/systems/{systemId}/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/Category" },
-      "description": "Shared system income and expense categories."
+      "description": "Company income and expense categories."
     },
     "/systems/{systemId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },
-      "description": "Shared system expenses, incomes, payables, installments, and transfers."
+      "description": "Company expenses, incomes, payables, installments, and transfers."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserWorkspace" },

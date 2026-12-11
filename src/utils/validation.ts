@@ -1,4 +1,4 @@
-import { Account, Category, CreditCard, Transaction } from '../types';
+import { Account, Category, CompanyRole, CreditCard, Transaction } from '../types';
 import { generateId, toISODate } from './finance';
 
 export const VALIDATION_LIMITS = {
@@ -222,6 +222,7 @@ export interface CloudAllowedEmailPayload {
   email: string;
   label: string;
   systemId: string;
+  role: CompanyRole;
   active: boolean;
   addedByUid: string;
   addedByEmail: string;
@@ -231,26 +232,34 @@ export function sanitizeAllowedEmailForCloud(
   rawEmail: string,
   label: string,
   systemId: string,
+  role: CompanyRole,
   active: boolean,
-  addedByUid: string
+  addedByUid: string,
+  addedByEmail: string
 ): CloudAllowedEmailPayload {
   const email = normalizeEmail(rawEmail).slice(0, VALIDATION_LIMITS.EMAIL_MAX);
   if (!isValidEmailFormat(email)) {
     throw new Error('Informe um e-mail Gmail válido.');
   }
+  const actorEmail = normalizeEmail(addedByEmail).slice(0, VALIDATION_LIMITS.EMAIL_MAX);
+  if (!isValidEmailFormat(actorEmail)) {
+    throw new Error('E-mail do administrador inválido.');
+  }
   return {
     email,
     label: String(label || '').trim().slice(0, VALIDATION_LIMITS.EMAIL_LABEL_MAX),
     systemId: sanitizeOptionalId(systemId),
+    role: role === 'admin' ? 'admin' : 'member',
     active,
     addedByUid: sanitizeId(addedByUid, 'uid'),
-    addedByEmail: MASTER_OWNER_EMAIL,
+    addedByEmail: actorEmail,
   };
 }
 
 export interface CloudSharedSystemPayload {
   id: string;
   name: string;
+  active: boolean;
   isSeedData: boolean;
   createdByUid: string;
   createdByEmail: string;
@@ -259,16 +268,18 @@ export interface CloudSharedSystemPayload {
 export function sanitizeSharedSystemForCloud(
   id: string,
   name: string,
+  active: boolean,
   isSeedData: boolean,
   createdByUid: string
 ): CloudSharedSystemPayload {
   const cleanName = String(name || '').trim().slice(0, VALIDATION_LIMITS.SYSTEM_NAME_MAX);
   if (!cleanName) {
-    throw new Error('Informe um nome para o sistema.');
+    throw new Error('Informe um nome para a empresa.');
   }
   return {
     id: sanitizeId(id, 'sys'),
     name: cleanName,
+    active: !!active,
     isSeedData: !!isSeedData,
     createdByUid: sanitizeId(createdByUid, 'uid'),
     createdByEmail: MASTER_OWNER_EMAIL,

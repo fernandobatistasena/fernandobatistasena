@@ -1,24 +1,25 @@
-# Security Specification — FSena Finance Firestore Rules
+# Security Specification — FSena Finance 3-Tier Multi-Tenant Firestore Rules
 
 ## 1. Data Invariants
-1. **Personal Workspace Ownership**: Every `/users/{userId}` document must have `uid == userId == request.auth.uid`, with `email_verified == true`.
-2. **Shared System Membership Gate**: Every `/systems/{systemId}` document and its subcollections (`accounts`, `cards`, `categories`, `transactions`) can only be read or written by the master owner (`fernandobatistasena@gmail.com` with `email_verified == true`) or by a verified Gmail account whose `/allowed_emails/{email}` document has `active == true` AND `systemId == systemId`.
-3. **Master Gate on Subcollections**: Every `Account`, `CreditCard`, `Category`, and `Transaction` document lives either under `/users/{userId}/...` (parent `/users/{userId}` exists with `uid == request.auth.uid`) or under `/systems/{systemId}/...` (parent `/systems/{systemId}` exists with `id == systemId`).
-4. **Identity & Workspace Integrity**: Every subcollection document stores `ownerId == workspaceId` (`userId` for personal workspaces, `systemId` for shared systems), and `ownerId` and `id` must match the path IDs and remain immutable on update.
-5. **Email Allowlist Consistency**: Any `/allowed_emails/{emailId}` with a non-empty `systemId` must reference an existing `/systems/{systemId}` document (`exists(...)`). Only the master owner may list, create, update, or delete `/allowed_emails/{emailId}` or `/systems/{systemId}`.
-6. **Strict Key Allowlisting & Temporal Integrity**: Every `create` validates `keys().hasAll(...) && keys().hasOnly(...)` and `createdAt == request.time && updatedAt == request.time`; every `update` uses action-based `affectedKeys().hasOnly(...)` and enforces `createdAt == existing().createdAt && updatedAt == request.time`.
-7. **Secure List Queries**: Every `allow list` validates membership/ownership and `resource.data.ownerId == workspaceId` (or `createdByEmail`/`addedByEmail == 'fernandobatistasena@gmail.com'`).
+1. **3-Tier Role Hierarchy**:
+   - **Master (`fernandobatistasena@gmail.com`, `email_verified == true`)**: Creates/renames/suspends/deletes `/systems/{systemId}` companies, defines company `admin` and `member` emails in `/allowed_emails/{emailId}`, and never appears in client-facing `/allowed_emails` queries.
+   - **Company Admin (`role == 'admin'` in `/allowed_emails/{email}`, bound to `systemId`)**: Accesses only their assigned `/systems/{systemId}` workspace (when both email and company are `active == true`). May list, create, activate/block, and delete ONLY secondary (`role == 'member'`) emails scoped strictly to their own `systemId`. Cannot view Master, cannot view other companies, cannot promote/edit/delete admins, and cannot mutate company `active` or `name`.
+   - **Company Member (`role == 'member'` in `/allowed_emails/{email}`, bound to `systemId`)**: Accesses only their assigned active `/systems/{systemId}` financial workspace; has zero `list`/`create`/`update`/`delete` access on `/allowed_emails`.
+2. **Company Isolation (Master Gate)**: Every subcollection document under `/systems/{systemId}/...` requires parent `/systems/{systemId}` to exist with `id == systemId` and `active == true` (except Master inspection) and `ownerId == systemId` immutable on update.
+3. **Personal Workspace Isolation**: `/users/{userId}` and its subcollections are strictly gated on `request.auth.uid == userId` and `ownerId == userId`.
+4. **Email Allowlist Integrity**: Any `/allowed_emails/{emailId}` doc enforces `email == emailId`, `emailId != 'fernandobatistasena@gmail.com'`, `role in ['admin', 'member']`, `addedByUid == request.auth.uid`, `addedByEmail == request.auth.token.email.lower()`, and valid existing `systemId` when non-empty.
+5. **Strict Key Allowlisting & Temporal Integrity**: Every `create` enforces `keys().hasAll(...) && keys().hasOnly(...)` and `createdAt == request.time && updatedAt == request.time`; every `update` enforces `createdAt == existing().createdAt && updatedAt == request.time` and action-scoped `affectedKeys().hasOnly(...)`.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must All Return PERMISSION_DENIED)
-1. **Unauthenticated Workspace Read**: `GET /users/userA` or `GET /systems/sys_1` with `request.auth == null`.
-2. **Cross-Tenant Account Read**: `GET /users/userA/accounts/acc_1` signed in as `userB`.
-3. **Cross-System Access Attempt**: `GET /systems/sys_2/transactions/tx_1` signed in as an allowed email bound to `sys_1` (or unbound `""`).
-4. **Disabled Member Instant Revocation**: `LIST /systems/sys_1/accounts` when `/allowed_emails/{email}` has `active: false`.
-5. **Identity / Workspace Spoofing on Create**: `CREATE /systems/sys_1/transactions/tx_1` with `ownerId: "sys_2"`.
-6. **Unverified Email Write**: `CREATE /systems/sys_1/accounts/acc_1` with `token.email_verified == false`.
-7. **Shadow / Ghost Field Injection**: `CREATE /systems/sys_1` or `/allowed_emails/{email}` including extra field `"isAdmin": true`.
-8. **Orphaned System Binding**: `CREATE /allowed_emails/foo@gmail.com` with `systemId: "sys_nonexistent"`.
-9. **Unauthorized System Creation**: `CREATE /systems/sys_rogue` signed in as a non-master allowed user.
-10. **Immutable Field Mutation**: `UPDATE /systems/sys_1/transactions/tx_1` attempting to mutate `createdAt`, `id`, or `ownerId`, or a non-master attempting to rename `/systems/sys_1`.
-11. **Client-Forged Timestamp**: `CREATE /systems/sys_1/accounts/acc_1` with `createdAt` set to a client timestamp instead of `request.time`.
-12. **Unauthorized Blanket List**: `LIST /systems` or `LIST /allowed_emails` by any non-master user.
+1. **Unauthenticated Workspace Read**: `GET /systems/sys_fernando` with `request.auth == null`.
+2. **Cross-Company Financial Read**: `LIST /systems/sys_thales/transactions` signed in as Fernando's admin or member account.
+3. **Cross-Company Email Injection**: Fernando (`admin` of `sys_fernando`) attempting `CREATE /allowed_emails/hack@gmail.com` with `systemId: "sys_thales"`.
+4. **Privilege Escalation by Company Admin**: Fernando attempting `CREATE /allowed_emails/foo@gmail.com` with `role: "admin"`, or `UPDATE` promoting a `'member'` to `'admin'`.
+5. **Blanket User Scrape by Company Admin**: Fernando calling `LIST /allowed_emails` without `where('systemId', '==', 'sys_fernando')`.
+6. **Secondary Member Managing Users**: A `'member'` (employee/spouse) attempting `CREATE`, `LIST`, `UPDATE`, or `DELETE` on `/allowed_emails`.
+7. **Suspended Company Access**: A `'admin'` or `'member'` attempting `LIST /systems/sys_fernando/accounts` or `CREATE /allowed_emails/...` when `/systems/sys_fernando.active == false`.
+8. **Disabled Member Instant Revocation**: A blocked email (`active: false`) attempting `GET /systems/sys_fernando/accounts/acc_1`.
+9. **Company Admin Renaming or Deleting Company**: Fernando attempting `UPDATE /systems/sys_fernando` changing `name` or `active`, or `DELETE /systems/sys_fernando`.
+10. **Admin Deleting Another Admin**: Fernando attempting `DELETE /allowed_emails/other_admin@gmail.com` where `role == 'admin'`.
+11. **Shadow / Ghost Field Injection**: `CREATE /allowed_emails/foo@gmail.com` with extra field `"isMaster": true` or `createdAt` forged in the past.
+12. **Master Impersonation / Spoofing**: `CREATE /systems/sys_rogue` signed in with `email_verified == false` or a non-master Gmail.

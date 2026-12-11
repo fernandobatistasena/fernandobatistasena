@@ -17,9 +17,11 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Account,
+  AccessDeniedReason,
   AllowedEmail,
   AppState,
   Category,
+  CompanyRole,
   CreditCard,
   SharedSystem,
   Transaction,
@@ -660,8 +662,8 @@ export async function replaceWorkspaceInCloud(
 // ======================================================
 
 export type EmailAccessCheckResult =
-  | { allowed: true; systemId: string }
-  | { allowed: false; reason: 'unverified' | 'not-listed' | 'disabled' };
+  | { allowed: true; systemId: string; role: 'master' | CompanyRole }
+  | { allowed: false; reason: AccessDeniedReason };
 
 export async function checkUserEmailAccess(
   email?: string | null,
@@ -672,7 +674,7 @@ export async function checkUserEmailAccess(
     return { allowed: false, reason: 'unverified' };
   }
   if (isMasterOwnerEmail(normalized)) {
-    return { allowed: true, systemId: '' };
+    return { allowed: true, systemId: '', role: 'master' };
   }
   if (!isValidEmailFormat(normalized)) {
     return { allowed: false, reason: 'not-listed' };
@@ -688,9 +690,20 @@ export async function checkUserEmailAccess(
     if (data.active !== true) {
       return { allowed: false, reason: 'disabled' };
     }
+    const systemId = data.systemId ? String(data.systemId) : '';
+    const role: CompanyRole = data.role === 'admin' ? 'admin' : 'member';
+
+    if (systemId) {
+      const sysSnap = await getDoc(doc(db, 'systems', systemId));
+      if (!sysSnap.exists() || sysSnap.data().active === false) {
+        return { allowed: false, reason: 'system-disabled' };
+      }
+    }
+
     return {
       allowed: true,
-      systemId: data.systemId ? String(data.systemId) : '',
+      systemId,
+      role,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -702,6 +715,7 @@ function mapDocToAllowedEmail(data: Record<string, unknown>, docId: string): All
     email: normalizeEmail(data.email || docId),
     label: String(data.label || ''),
     systemId: data.systemId ? String(data.systemId) : '',
+    role: data.role === 'admin' ? 'admin' : 'member',
     active: data.active === true,
     addedByUid: String(data.addedByUid || ''),
     addedByEmail: normalizeEmail(data.addedByEmail || MASTER_OWNER_EMAIL),
@@ -712,6 +726,7 @@ function mapDocToSharedSystem(data: Record<string, unknown>, docId: string): Sha
   return {
     id: String(data.id || docId),
     name: String(data.name || ''),
+    active: data.active !== false,
     isSeedData: !!data.isSeedData,
     createdByUid: String(data.createdByUid || ''),
     createdByEmail: normalizeEmail(data.createdByEmail || MASTER_OWNER_EMAIL),
@@ -719,18 +734,40 @@ function mapDocToSharedSystem(data: Record<string, unknown>, docId: string): Sha
 }
 
 export function subscribeAllowedEmails(onChange: (items: AllowedEmail[]) => void): () => void {
-  const q = query(
-    collection(db, 'allowed_emails'),
-    where('addedByEmail', '==', MASTER_OWNER_EMAIL),
-    limit(200)
-  );
+  const q = query(collection(db, 'allowed_emails'), limit(300));
 
   return onSnapshot(
     q,
     (snap) => {
       const items = snap.docs
         .map((d) => mapDocToAllowedEmail(d.data(), d.id))
+        .filter((item) => !isMasterOwnerEmail(item.email))
         .sort((a, b) => a.email.localeCompare(b.email));
+      onChange(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'allowed_emails');
+    }
+  );
+}
+
+export function subscribeCompanyAllowedEmails(
+  systemId: string,
+  onChange: (items: AllowedEmail[]) => void
+): () => void {
+  const cleanId = sanitizeId(systemId, 'sys');
+  const q = query(collection(db, 'allowed_emails'), where('systemId', '==', cleanId), limit(200));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => mapDocToAllowedEmail(d.data(), d.id))
+        .filter((item) => !isMasterOwnerEmail(item.email))
+        .sort((a, b) => {
+          if (a.role !== b.role) return a.role === 'admin' ? -1 : 1;
+          return a.email.localeCompare(b.email);
+        });
       onChange(items);
     },
     (error) => {
@@ -741,13 +778,15 @@ export function subscribeAllowedEmails(onChange: (items: AllowedEmail[]) => void
 
 export async function saveAllowedEmailToCloud(
   uid: string,
+  actorEmail: string,
   rawEmail: string,
   label: string,
   systemId: string,
+  role: CompanyRole,
   active: boolean,
   isEdit: boolean
 ): Promise<void> {
-  const clean = sanitizeAllowedEmailForCloud(rawEmail, label, systemId, active, uid);
+  const clean = sanitizeAllowedEmailForCloud(rawEmail, label, systemId, role, active, uid, actorEmail);
   const path = `allowed_emails/${clean.email}`;
   const ref = doc(db, 'allowed_emails', clean.email);
 
@@ -756,6 +795,7 @@ export async function saveAllowedEmailToCloud(
       await updateDoc(ref, {
         label: clean.label,
         systemId: clean.systemId,
+        role: clean.role,
         active: clean.active,
         updatedAt: serverTimestamp(),
       });
@@ -768,6 +808,27 @@ export async function saveAllowedEmailToCloud(
     }
   } catch (error) {
     handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function updateCompanyMemberInCloud(
+  rawEmail: string,
+  label: string,
+  active: boolean
+): Promise<void> {
+  const normalized = normalizeEmail(rawEmail);
+  if (!isValidEmailFormat(normalized)) {
+    throw new Error('Informe um e-mail Gmail válido.');
+  }
+  const path = `allowed_emails/${normalized}`;
+  try {
+    await updateDoc(doc(db, 'allowed_emails', normalized), {
+      label: String(label || '').trim().slice(0, 60),
+      active: !!active,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -817,7 +878,7 @@ export async function getSharedSystemById(systemId: string): Promise<SharedSyste
 
 export async function createSharedSystemInCloud(uid: string, name: string): Promise<SharedSystem> {
   const systemId = generateId('sys');
-  const clean = sanitizeSharedSystemForCloud(systemId, name, false, uid);
+  const clean = sanitizeSharedSystemForCloud(systemId, name, true, false, uid);
   const path = `systems/${clean.id}`;
   const ref = doc(db, 'systems', clean.id);
 
@@ -837,6 +898,7 @@ export async function createSharedSystemInCloud(uid: string, name: string): Prom
   return {
     id: clean.id,
     name: clean.name,
+    active: clean.active,
     isSeedData: clean.isSeedData,
     createdByUid: clean.createdByUid,
     createdByEmail: clean.createdByEmail,
@@ -846,11 +908,24 @@ export async function createSharedSystemInCloud(uid: string, name: string): Prom
 export async function renameSharedSystemInCloud(systemId: string, name: string): Promise<void> {
   const cleanId = sanitizeId(systemId, 'sys');
   const cleanName = String(name || '').trim().slice(0, 80);
-  if (!cleanName) throw new Error('Informe um nome para o sistema.');
+  if (!cleanName) throw new Error('Informe um nome para a empresa.');
   const path = `systems/${cleanId}`;
   try {
     await updateDoc(doc(db, 'systems', cleanId), {
       name: cleanName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleSharedSystemActiveInCloud(systemId: string, active: boolean): Promise<void> {
+  const cleanId = sanitizeId(systemId, 'sys');
+  const path = `systems/${cleanId}`;
+  try {
+    await updateDoc(doc(db, 'systems', cleanId), {
+      active: !!active,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -865,13 +940,13 @@ export async function deleteSharedSystemInCloud(
   const cleanId = sanitizeId(systemId, 'sys');
   const target: WorkspaceTarget = { collection: 'systems', id: cleanId };
 
-  // Unlink any allowed_emails referencing this system first
   if (linkedEmails.length > 0) {
     const ops = linkedEmails.map((entry) => {
       const ref = doc(db, 'allowed_emails', entry.email);
       return (batch: ReturnType<typeof writeBatch>) =>
         batch.update(ref, {
           systemId: '',
+          role: 'member',
           updatedAt: serverTimestamp(),
         });
     });
@@ -887,3 +962,4 @@ export async function deleteSharedSystemInCloud(
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+

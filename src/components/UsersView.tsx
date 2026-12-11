@@ -1,68 +1,113 @@
-import React, { useState } from 'react';
-import { AllowedEmail, SharedSystem } from '../types';
+import React, { useMemo, useState } from 'react';
+import { AllowedEmail, CompanyRole, SharedSystem } from '../types';
 import { isMasterOwnerEmail, isValidEmailFormat, normalizeEmail } from '../utils/validation';
 
 interface UsersViewProps {
+  isMasterOwner: boolean;
+  userEmail: string;
   masterOwnerEmail: string;
   sharedSystems: SharedSystem[];
   activeSystemId: string;
+  currentCompanyName: string | null;
   allowedEmails: AllowedEmail[];
-  onCreateSystem: (name: string) => Promise<SharedSystem | null>;
+  onCreateSystem: (name: string, adminEmail?: string, adminLabel?: string) => Promise<SharedSystem | null>;
   onRenameSystem: (systemId: string, name: string) => Promise<boolean>;
+  onToggleSystemActive: (system: SharedSystem) => Promise<void>;
   onDeleteSystem: (system: SharedSystem) => Promise<void>;
   onSelectActiveSystem: (systemId: string) => void;
-  onAddAllowedEmail: (email: string, label: string, systemId: string) => Promise<boolean>;
+  onAddAllowedEmail: (
+    email: string,
+    label: string,
+    systemId: string,
+    role: CompanyRole
+  ) => Promise<boolean>;
   onUpdateAllowedEmailSystem: (entry: AllowedEmail, systemId: string) => Promise<void>;
+  onUpdateAllowedEmailRole: (entry: AllowedEmail, role: CompanyRole) => Promise<void>;
   onToggleAllowedEmail: (entry: AllowedEmail) => Promise<void>;
   onDeleteAllowedEmail: (entry: AllowedEmail) => Promise<void>;
 }
 
 export const UsersView: React.FC<UsersViewProps> = ({
+  isMasterOwner,
+  userEmail,
   masterOwnerEmail,
   sharedSystems,
   activeSystemId,
+  currentCompanyName,
   allowedEmails,
   onCreateSystem,
   onRenameSystem,
+  onToggleSystemActive,
   onDeleteSystem,
   onSelectActiveSystem,
   onAddAllowedEmail,
   onUpdateAllowedEmailSystem,
+  onUpdateAllowedEmailRole,
   onToggleAllowedEmail,
   onDeleteAllowedEmail,
 }) => {
+  // Master: Create company form state
   const [newSystemName, setNewSystemName] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminLabel, setNewAdminLabel] = useState('');
   const [systemError, setSystemError] = useState<string | null>(null);
   const [isCreatingSystem, setIsCreatingSystem] = useState(false);
 
+  // Master: Rename company inline state
   const [editingSystemId, setEditingSystemId] = useState<string | null>(null);
   const [editingSystemName, setEditingSystemName] = useState('');
 
+  // Master & Admin: Add user email form state
   const [newEmail, setNewEmail] = useState('');
   const [newLabel, setNewLabel] = useState('');
   const [newEmailSystemId, setNewEmailSystemId] = useState('');
+  const [newEmailRole, setNewEmailRole] = useState<CompanyRole>('admin');
+  const [companyFilterId, setCompanyFilterId] = useState<string>('all');
   const [emailError, setEmailError] = useState<string | null>(null);
   const [isSavingEmail, setIsSavingEmail] = useState(false);
+
+  const normalizedCurrentUser = normalizeEmail(userEmail);
+
+  const filteredMasterEmails = useMemo(() => {
+    if (companyFilterId === 'all') return allowedEmails;
+    if (companyFilterId === 'individual') return allowedEmails.filter((e) => !e.systemId);
+    return allowedEmails.filter((e) => e.systemId === companyFilterId);
+  }, [allowedEmails, companyFilterId]);
 
   const handleSubmitSystem = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newSystemName.trim();
     if (!trimmed) {
-      setSystemError('Digite o nome do sistema ou grupo.');
+      setSystemError('Digite o nome da empresa ou cliente.');
       return;
     }
     if (sharedSystems.some((s) => s.name.trim().toLowerCase() === trimmed.toLowerCase())) {
-      setSystemError('Já existe um sistema com este nome.');
+      setSystemError('Já existe uma empresa com este nome.');
       return;
+    }
+
+    const cleanAdminEmail = normalizeEmail(newAdminEmail);
+    if (cleanAdminEmail) {
+      if (!isValidEmailFormat(cleanAdminEmail)) {
+        setSystemError('Digite um e-mail Gmail válido para o administrador principal.');
+        return;
+      }
+      if (isMasterOwnerEmail(cleanAdminEmail)) {
+        setSystemError('O e-mail Master não deve ser cadastrado como administrador de cliente.');
+        return;
+      }
     }
 
     setSystemError(null);
     setIsCreatingSystem(true);
     try {
-      const created = await onCreateSystem(trimmed);
+      const created = await onCreateSystem(trimmed, cleanAdminEmail || undefined, newAdminLabel.trim());
       if (created) {
         setNewSystemName('');
+        setNewAdminEmail('');
+        setNewAdminLabel('');
         setNewEmailSystemId(created.id);
+        setNewEmailRole('member');
       }
     } finally {
       setIsCreatingSystem(false);
@@ -83,18 +128,38 @@ export const UsersView: React.FC<UsersViewProps> = ({
     e.preventDefault();
     const cleanEmail = normalizeEmail(newEmail);
     if (!isValidEmailFormat(cleanEmail)) {
-      setEmailError('Digite um endereço de e-mail válido.');
+      setEmailError('Digite um endereço de e-mail Gmail válido.');
       return;
     }
+
     if (isMasterOwnerEmail(cleanEmail)) {
-      setEmailError('O e-mail do proprietário master já possui acesso permanente a tudo.');
+      setEmailError(
+        isMasterOwner
+          ? 'O e-mail Master já possui acesso permanente e invisível a tudo.'
+          : 'Este e-mail não está disponível para vínculo nesta empresa.'
+      );
       return;
     }
+
+    if (!isMasterOwner) {
+      const existingInCompany = allowedEmails.find((item) => item.email === cleanEmail);
+      if (existingInCompany && existingInCompany.role === 'admin') {
+        setEmailError('Este e-mail já é Administrador desta empresa.');
+        return;
+      }
+    }
+
+    const targetSystemId = isMasterOwner ? newEmailSystemId : activeSystemId;
+    const targetRole: CompanyRole = isMasterOwner
+      ? targetSystemId
+        ? newEmailRole
+        : 'member'
+      : 'member';
 
     setEmailError(null);
     setIsSavingEmail(true);
     try {
-      const ok = await onAddAllowedEmail(cleanEmail, newLabel.trim(), newEmailSystemId);
+      const ok = await onAddAllowedEmail(cleanEmail, newLabel.trim(), targetSystemId, targetRole);
       if (ok) {
         setNewEmail('');
         setNewLabel('');
@@ -106,48 +171,224 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
   const getSystemName = (systemId: string) => {
     if (!systemId) return 'Individual (ambiente próprio)';
-    return sharedSystems.find((s) => s.id === systemId)?.name || 'Sistema removido';
+    return sharedSystems.find((s) => s.id === systemId)?.name || 'Empresa removida';
   };
 
+  // ============================================================================
+  // VISÃO DO ADMINISTRADOR DA EMPRESA (CLIENTE) — NÃO EXIBE MASTER NEM OUTRAS EMPRESAS
+  // ============================================================================
+  if (!isMasterOwner) {
+    const activeMembersCount = allowedEmails.filter((item) => item.active).length;
+
+    return (
+      <section id="tab-users" className="tab-content space-y-6">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            Usuários — {currentCompanyName || 'Minha Empresa'}
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Libere e gerencie os e-mails Gmail da sua equipe e familiares com acesso aos dados desta empresa.
+          </p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-users"></i>
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Usuários Secundários Autorizados
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Todos os usuários desta lista acessam exclusivamente os dados de {currentCompanyName || 'sua empresa'}.
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 self-start sm:self-auto">
+              {activeMembersCount} ativo(s)
+            </span>
+          </div>
+
+          <form onSubmit={handleSubmitEmail} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div className="sm:col-span-5">
+              <input
+                type="email"
+                required
+                maxLength={128}
+                placeholder="E-mail Gmail (ex.: esposa@gmail.com)"
+                value={newEmail}
+                onChange={(e) => {
+                  setNewEmail(e.target.value);
+                  if (emailError) setEmailError(null);
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <input
+                type="text"
+                maxLength={60}
+                placeholder="Nome / função (ex.: Esposa, Financeiro)"
+                value={newLabel}
+                onChange={(e) => setNewLabel(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <button
+                type="submit"
+                disabled={isSavingEmail}
+                className="w-full h-full px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+              >
+                <i className={`fa-solid ${isSavingEmail ? 'fa-spinner fa-spin' : 'fa-user-plus'}`}></i>
+                <span>Adicionar Usuário</span>
+              </button>
+            </div>
+          </form>
+
+          {emailError && (
+            <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{emailError}</p>
+          )}
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/70 dark:border-slate-800 rounded-xl overflow-hidden">
+            {allowedEmails.length === 0 ? (
+              <div className="px-3.5 py-4 text-xs text-slate-400 text-center">
+                Nenhum usuário encontrado nesta empresa.
+              </div>
+            ) : (
+              allowedEmails.map((entry) => {
+                const isAdmin = entry.role === 'admin';
+                const isSelf = entry.email === normalizedCurrentUser;
+
+                return (
+                  <div
+                    key={entry.email}
+                    className="px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white dark:bg-slate-900"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <i
+                        className={`fa-solid ${
+                          isAdmin
+                            ? 'fa-user-shield text-indigo-500'
+                            : entry.active
+                            ? 'fa-circle-check text-emerald-500'
+                            : 'fa-ban text-rose-500'
+                        } text-xs shrink-0`}
+                      ></i>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                            {entry.email}
+                          </p>
+                          {isSelf && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              Você
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                              isAdmin
+                                ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            {isAdmin ? 'Administrador' : 'Secundário'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {entry.label || (isAdmin ? 'Administrador Principal da Empresa' : 'Usuário Secundário')}
+                        </p>
+                      </div>
+                    </div>
+
+                    {isAdmin ? (
+                      <span className="text-[10px] font-semibold px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300 self-start sm:self-auto">
+                        Acesso Principal
+                      </span>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                            entry.active
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
+                              : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'
+                          }`}
+                        >
+                          {entry.active ? 'Liberado' : 'Bloqueado'}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => void onToggleAllowedEmail(entry)}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                        >
+                          {entry.active ? 'Bloquear' : 'Liberar'}
+                        </button>
+
+                        <button
+                          type="button"
+                          title="Remover usuário"
+                          onClick={() => void onDeleteAllowedEmail(entry)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        >
+                          <i className="fa-solid fa-trash text-xs"></i>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // ============================================================================
+  // VISÃO MASTER (DESENVOLVEDOR / PROPRIETÁRIO DA PLATAFORMA)
+  // ============================================================================
   return (
     <section id="tab-users" className="tab-content space-y-6">
       <div>
         <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-          Sistemas & Controle de Acesso (Gmail)
+          Empresas & Controle de Acesso
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Crie sistemas compartilhados e amarre quais e-mails Gmail acessam os mesmos dados, isolados de outros grupos.
+          Crie empresas com bancos de dados totalmente isolados, defina o administrador principal de cada cliente e gerencie os acessos.
         </p>
       </div>
 
-      {/* Card 1: Sistemas Compartilhados */}
+      {/* Card 1: Empresas / Clientes */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-              <i className="fa-solid fa-layer-group"></i>
+              <i className="fa-solid fa-building"></i>
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Sistemas / Ambientes Compartilhados
+                Empresas / Clientes (Bancos Isolados)
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                E-mails vinculados ao mesmo sistema compartilham contas, cartões, categorias e lançamentos.
+                Cada empresa possui seu próprio banco de dados na nuvem. O Administrador Principal pode cadastrar e-mails secundários apenas dentro da sua empresa.
               </p>
             </div>
           </div>
           <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 self-start sm:self-auto">
-            {sharedSystems.length} sistema(s)
+            {sharedSystems.length} empresa(s)
           </span>
         </div>
 
         <form onSubmit={handleSubmitSystem} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          <div className="sm:col-span-9">
+          <div className="sm:col-span-4">
             <input
               type="text"
               required
               maxLength={80}
-              placeholder="Nome do sistema (ex.: Talão da Massa, Empresa X, Casa)"
+              placeholder="Nome da empresa (ex.: Empresa do Thales)"
               value={newSystemName}
               onChange={(e) => {
                 setNewSystemName(e.target.value);
@@ -156,14 +397,37 @@ export const UsersView: React.FC<UsersViewProps> = ({
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
             />
           </div>
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-4">
+            <input
+              type="email"
+              maxLength={128}
+              placeholder="Gmail do Administrador Principal (opcional)"
+              value={newAdminEmail}
+              onChange={(e) => {
+                setNewAdminEmail(e.target.value);
+                if (systemError) setSystemError(null);
+              }}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <input
+              type="text"
+              maxLength={60}
+              placeholder="Nome do Admin"
+              value={newAdminLabel}
+              onChange={(e) => setNewAdminLabel(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <div className="sm:col-span-2">
             <button
               type="submit"
               disabled={isCreatingSystem}
               className="w-full h-full px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
             >
               <i className={`fa-solid ${isCreatingSystem ? 'fa-spinner fa-spin' : 'fa-plus'}`}></i>
-              <span>Criar Sistema</span>
+              <span>Criar Empresa</span>
             </button>
           </div>
         </form>
@@ -176,13 +440,13 @@ export const UsersView: React.FC<UsersViewProps> = ({
           {/* Ambiente Pessoal do Master */}
           <div className="px-3.5 py-3 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <i className="fa-solid fa-user-shield text-indigo-500 text-xs shrink-0"></i>
+              <i className="fa-solid fa-crown text-amber-500 text-xs shrink-0"></i>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                  Meu Ambiente Pessoal
+                  Meu Ambiente Pessoal (Master)
                 </p>
                 <p className="text-[11px] text-slate-400 truncate">
-                  Exclusivo de {masterOwnerEmail}
+                  Exclusivo de {masterOwnerEmail} — invisível para clientes
                 </p>
               </div>
             </div>
@@ -202,12 +466,14 @@ export const UsersView: React.FC<UsersViewProps> = ({
           </div>
 
           {sharedSystems.length === 0 ? (
-            <div className="px-3.5 py-3 text-xs text-slate-400 text-center">
-              Nenhum sistema compartilhado criado ainda. Crie um acima para amarrar 2 ou mais e-mails aos mesmos dados.
+            <div className="px-3.5 py-4 text-xs text-slate-400 text-center">
+              Nenhuma empresa criada ainda. Preencha o nome acima e o Gmail do administrador principal para começar.
             </div>
           ) : (
             sharedSystems.map((sys) => {
               const linked = allowedEmails.filter((e) => e.systemId === sys.id);
+              const admins = linked.filter((e) => e.role === 'admin');
+              const members = linked.filter((e) => e.role !== 'admin');
               const isCurrent = activeSystemId === sys.id;
               const isEditing = editingSystemId === sys.id;
 
@@ -248,21 +514,31 @@ export const UsersView: React.FC<UsersViewProps> = ({
                       <>
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-xs font-bold text-slate-800 dark:text-slate-100">{sys.name}</p>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                              sys.active
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
+                                : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'
+                            }`}
+                          >
+                            {sys.active ? 'Ativa' : 'Suspensa'}
+                          </span>
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                            {linked.length} e-mail(s) vinculado(s)
+                            {linked.length} usuário(s)
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                          {linked.length > 0
-                            ? linked.map((e) => e.email).join(', ')
-                            : 'Nenhum Gmail vinculado ainda — selecione este sistema abaixo.'}
+                          {admins.length > 0
+                            ? `Admin: ${admins.map((a) => a.email).join(', ')}`
+                            : 'Sem administrador principal definido'}
+                          {members.length > 0 ? ` · ${members.length} secundário(s)` : ''}
                         </p>
                       </>
                     )}
                   </div>
 
                   {!isEditing && (
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {isCurrent ? (
                         <span className="text-[10px] font-bold px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                           Em uso agora
@@ -279,7 +555,19 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
                       <button
                         type="button"
-                        title="Renomear sistema"
+                        onClick={() => void onToggleSystemActive(sys)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                          sys.active
+                            ? 'text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10'
+                            : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'
+                        }`}
+                      >
+                        {sys.active ? 'Suspender' : 'Reativar'}
+                      </button>
+
+                      <button
+                        type="button"
+                        title="Renomear empresa"
                         onClick={() => {
                           setEditingSystemId(sys.id);
                           setEditingSystemName(sys.name);
@@ -291,7 +579,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
                       <button
                         type="button"
-                        title="Excluir sistema"
+                        title="Excluir empresa"
                         onClick={() => void onDeleteSystem(sys)}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
                       >
@@ -306,7 +594,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
         </div>
       </div>
 
-      {/* Card 2: E-mails Gmail Liberados */}
+      {/* Card 2: Usuários por Empresa */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-start gap-3">
@@ -315,25 +603,41 @@ export const UsersView: React.FC<UsersViewProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                E-mails Gmail Liberados para Acesso
+                Usuários Gmail por Empresa
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Escolha em qual sistema cada Gmail vai entrar. Qualquer outro Gmail será bloqueado.
+                Vincule cada Gmail à empresa correta e defina se é Administrador Principal ou Usuário Secundário.
               </p>
             </div>
           </div>
-          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 self-start sm:self-auto">
-            {allowedEmails.filter((item) => item.active).length + 1} liberado(s)
-          </span>
+
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <select
+              aria-label="Filtrar por empresa"
+              value={companyFilterId}
+              onChange={(e) => setCompanyFilterId(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 focus:outline-hidden cursor-pointer"
+            >
+              <option value="all">Todas ({allowedEmails.length})</option>
+              {sharedSystems.map((sys) => (
+                <option key={sys.id} value={sys.id}>
+                  {sys.name} ({allowedEmails.filter((e) => e.systemId === sys.id).length})
+                </option>
+              ))}
+              <option value="individual">
+                Sem empresa ({allowedEmails.filter((e) => !e.systemId).length})
+              </option>
+            </select>
+          </div>
         </div>
 
         <form onSubmit={handleSubmitEmail} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-3">
             <input
               type="email"
               required
               maxLength={128}
-              placeholder="ex.: fsenaanalytics@gmail.com"
+              placeholder="ex.: cliente@gmail.com"
               value={newEmail}
               onChange={(e) => {
                 setNewEmail(e.target.value);
@@ -346,25 +650,37 @@ export const UsersView: React.FC<UsersViewProps> = ({
             <input
               type="text"
               maxLength={60}
-              placeholder="Nome / identificação (opcional)"
+              placeholder="Nome / identificação"
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
             />
           </div>
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-2">
             <select
-              aria-label="Sistema vinculado"
+              aria-label="Empresa vinculada"
               value={newEmailSystemId}
               onChange={(e) => setNewEmailSystemId(e.target.value)}
               className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 cursor-pointer"
             >
-              <option value="">Individual (ambiente próprio)</option>
+              <option value="">Individual</option>
               {sharedSystems.map((sys) => (
                 <option key={sys.id} value={sys.id}>
-                  Sistema: {sys.name}
+                  {sys.name}
                 </option>
               ))}
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <select
+              aria-label="Nível de acesso"
+              value={newEmailSystemId ? newEmailRole : 'member'}
+              disabled={!newEmailSystemId}
+              onChange={(e) => setNewEmailRole(e.target.value === 'admin' ? 'admin' : 'member')}
+              className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 disabled:opacity-60 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+            >
+              <option value="admin">Admin Principal</option>
+              <option value="member">Secundário</option>
             </select>
           </div>
           <div className="sm:col-span-2">
@@ -390,7 +706,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">{masterOwnerEmail}</p>
                 <p className="text-[11px] text-slate-400">
-                  Proprietário Master — ambiente pessoal + acesso a todos os sistemas
+                  Proprietário Master (Desenvolvedor) — invisível nas listas dos clientes
                 </p>
               </div>
             </div>
@@ -399,12 +715,12 @@ export const UsersView: React.FC<UsersViewProps> = ({
             </span>
           </div>
 
-          {allowedEmails.length === 0 ? (
-            <div className="px-3.5 py-3 text-xs text-slate-400 text-center">
-              Nenhum outro Gmail liberado além do proprietário master.
+          {filteredMasterEmails.length === 0 ? (
+            <div className="px-3.5 py-4 text-xs text-slate-400 text-center">
+              Nenhum e-mail encontrado neste filtro.
             </div>
           ) : (
-            allowedEmails.map((entry) => (
+            filteredMasterEmails.map((entry) => (
               <div
                 key={entry.email}
                 className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white dark:bg-slate-900"
@@ -416,10 +732,21 @@ export const UsersView: React.FC<UsersViewProps> = ({
                     } text-xs shrink-0`}
                   ></i>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                      {entry.email}
-                    </p>
-                    <p className="text-[11px] text-slate-400 truncate">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                        {entry.email}
+                      </p>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                          entry.role === 'admin'
+                            ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {entry.role === 'admin' ? 'Admin' : 'Secundário'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
                       {entry.label ? `${entry.label} · ` : ''}
                       {getSystemName(entry.systemId)}
                     </p>
@@ -428,17 +755,30 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <select
-                    aria-label={`Sistema de ${entry.email}`}
+                    aria-label={`Empresa de ${entry.email}`}
                     value={entry.systemId}
                     onChange={(e) => void onUpdateAllowedEmailSystem(entry, e.target.value)}
                     className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                   >
-                    <option value="">Individual (próprio)</option>
+                    <option value="">Individual</option>
                     {sharedSystems.map((sys) => (
                       <option key={sys.id} value={sys.id}>
                         {sys.name}
                       </option>
                     ))}
+                  </select>
+
+                  <select
+                    aria-label={`Nível de ${entry.email}`}
+                    value={entry.systemId ? entry.role : 'member'}
+                    disabled={!entry.systemId}
+                    onChange={(e) =>
+                      void onUpdateAllowedEmailRole(entry, e.target.value === 'admin' ? 'admin' : 'member')
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                  >
+                    <option value="admin">Admin</option>
+                    <option value="member">Secundário</option>
                   </select>
 
                   <span

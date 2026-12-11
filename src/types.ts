@@ -13,9 +13,13 @@ export type TabName =
 export type TransactionType = 'expense' | 'income';
 export type TransactionStatus = 'paid' | 'pending';
 
+export type CompanyRole = 'admin' | 'member';
+export type AccessDeniedReason = 'unverified' | 'not-listed' | 'disabled' | 'system-disabled';
+
 export interface SharedSystem {
   id: string;
   name: string;
+  active: boolean;
   isSeedData: boolean;
   createdByUid: string;
   createdByEmail: string;
@@ -25,6 +29,7 @@ export interface AllowedEmail {
   email: string;
   label: string;
   systemId: string;
+  role: CompanyRole;
   active: boolean;
   addedByUid: string;
   addedByEmail: string;

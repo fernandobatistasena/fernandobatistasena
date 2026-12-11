@@ -8,7 +8,8 @@ interface SidebarProps {
   onCloseMobile: () => void;
   pendingPayablesCount: number;
   isMasterOwner: boolean;
-  allowedEmailsCount: number;
+  canManageUsers: boolean;
+  usersBadgeCount: number;
   sharedSystems: SharedSystem[];
   activeSystemId: string;
   activeSystemName: string | null;
@@ -30,7 +31,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   pendingPayablesCount,
   isMasterOwner,
-  allowedEmailsCount,
+  canManageUsers,
+  usersBadgeCount,
   sharedSystems,
   activeSystemId,
   activeSystemName,
@@ -107,6 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {sharedSystems.map((sys) => (
                   <option key={sys.id} value={sys.id}>
                     {sys.name}
+                    {!sys.active ? ' (Suspensa)' : ''}
                   </option>
                 ))}
               </select>
@@ -117,7 +120,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="px-4 pt-3 pb-1">
               <div className="px-3 py-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-500/10 border border-indigo-200/70 dark:border-indigo-500/20">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-500 dark:text-indigo-400">
-                  Sistema Compartilhado
+                  Empresa Conectada
                 </p>
                 <p className="text-xs font-bold text-indigo-900 dark:text-indigo-200 truncate mt-0.5">
                   {activeSystemName}
@@ -170,15 +173,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <i className="fa-solid fa-chart-column w-5 text-center"></i>
               <span>Relatórios</span>
             </button>
-            {isMasterOwner && (
+            {canManageUsers && (
               <button type="button" onClick={() => onSelectTab('users')} className={navBtnClass('users', true)}>
                 <span className="flex items-center gap-3">
-                  <i className="fa-solid fa-users w-5 text-center"></i>
-                  <span>Usuários</span>
+                  <i className={`fa-solid ${isMasterOwner ? 'fa-building-user' : 'fa-users'} w-5 text-center`}></i>
+                  <span>{isMasterOwner ? 'Empresas & Acessos' : 'Usuários'}</span>
                 </span>
-                {allowedEmailsCount > 0 && (
+                {usersBadgeCount > 0 && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                    {allowedEmailsCount}
+                    {usersBadgeCount}
                   </span>
                 )}
               </button>

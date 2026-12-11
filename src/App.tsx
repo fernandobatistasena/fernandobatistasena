@@ -15,10 +15,12 @@ import {
   signInWithGoogleRedirect,
 } from './firebase';
 import {
+  AccessDeniedReason,
   Account,
   AllowedEmail,
   AppState,
   Category,
+  CompanyRole,
   ConfirmState,
   CreditCard,
   SharedSystem,
@@ -35,7 +37,12 @@ import {
   STORAGE_KEY,
   THEME_KEY,
 } from './utils/finance';
-import { isMasterOwnerEmail, MASTER_OWNER_EMAIL, normalizeEmail } from './utils/validation';
+import {
+  isMasterOwnerEmail,
+  isValidEmailFormat,
+  MASTER_OWNER_EMAIL,
+  normalizeEmail,
+} from './utils/validation';
 import { createSeedData } from './utils/seedData';
 import {
   checkUserEmailAccess,
@@ -58,8 +65,11 @@ import {
   saveCardToCloud,
   saveCategoryToCloud,
   subscribeAllowedEmails,
+  subscribeCompanyAllowedEmails,
   subscribeSharedSystems,
   subscribeWorkspaceFinanceData,
+  toggleSharedSystemActiveInCloud,
+  updateCompanyMemberInCloud,
   updateTransactionInCloud,
   updateTransferPairInCloud,
 } from './services/firestoreSync';
@@ -116,7 +126,8 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [accessStatus, setAccessStatus] = useState<'checking' | 'allowed' | 'denied'>('checking');
-  const [deniedReason, setDeniedReason] = useState<'unverified' | 'not-listed' | 'disabled'>('not-listed');
+  const [deniedReason, setDeniedReason] = useState<AccessDeniedReason>('not-listed');
+  const [userRole, setUserRole] = useState<'master' | CompanyRole>('member');
   const [isSwitchingGoogleAccount, setIsSwitchingGoogleAccount] = useState<boolean>(false);
   const [cloudReady, setCloudReady] = useState<boolean>(false);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
@@ -240,6 +251,7 @@ export default function App() {
         setAuthError(null);
         setShowOpenInNewTabHint(false);
       } else {
+        setUserRole('member');
         setAllowedEmails([]);
         setSharedSystems([]);
         setActiveSystemId('');
@@ -267,13 +279,15 @@ export default function App() {
         if (cancelled) return;
 
         if (!access.allowed) {
+          setUserRole('member');
           setDeniedReason(access.reason);
           setAccessStatus('denied');
           return;
         }
 
-        const isMaster = isMasterOwnerEmail(currentUser.email);
-        if (isMaster) {
+        setUserRole(access.role);
+
+        if (access.role === 'master') {
           let rememberedSystemId = '';
           try {
             rememberedSystemId = localStorage.getItem(`${ACTIVE_SYSTEM_KEY_PREFIX}${currentUser.uid}`) || '';
@@ -294,6 +308,15 @@ export default function App() {
           });
         } else {
           setActiveSystemId(access.systemId);
+          if (access.role === 'admin' && access.systemId) {
+            unsubAllowedEmails = subscribeCompanyAllowedEmails(access.systemId, (items) => {
+              if (!cancelled) {
+                setAllowedEmails(items);
+              }
+            });
+          } else {
+            setAllowedEmails([]);
+          }
         }
 
         setAccessStatus('allowed');
@@ -494,6 +517,7 @@ export default function App() {
   };
 
   const isMasterOwner = isMasterOwnerEmail(currentUser?.email);
+  const canManageUsers = isMasterOwner || (userRole === 'admin' && !!activeSystemId);
 
   const activeSystemName = useMemo(() => {
     if (!activeSystemId) return null;
@@ -517,16 +541,41 @@ export default function App() {
       setCurrentTab('dashboard');
     }
     const label = systemId
-      ? sharedSystems.find((s) => s.id === systemId)?.name || 'Sistema compartilhado'
+      ? sharedSystems.find((s) => s.id === systemId)?.name || 'Empresa'
       : 'Meu Ambiente Pessoal';
     showToast(`Alternado para: ${label}`, 'info');
   };
 
-  const handleCreateSystem = async (name: string): Promise<SharedSystem | null> => {
+  const handleCreateSystem = async (
+    name: string,
+    adminEmail?: string,
+    adminLabel?: string
+  ): Promise<SharedSystem | null> => {
     if (!currentUser || !isMasterOwner) return null;
+    const cleanAdmin = normalizeEmail(adminEmail);
+    if (cleanAdmin && (!isValidEmailFormat(cleanAdmin) || isMasterOwnerEmail(cleanAdmin))) {
+      showToast('E-mail do administrador inválido.', 'error');
+      return null;
+    }
+
     try {
       const created = await createSharedSystemInCloud(currentUser.uid, name);
-      showToast(`Sistema "${created.name}" criado! Agora vincule os e-mails abaixo.`);
+      if (cleanAdmin) {
+        const existing = allowedEmails.find((item) => item.email === cleanAdmin);
+        await saveAllowedEmailToCloud(
+          currentUser.uid,
+          currentUser.email || MASTER_OWNER_EMAIL,
+          cleanAdmin,
+          adminLabel || existing?.label || '',
+          created.id,
+          'admin',
+          true,
+          !!existing
+        );
+        showToast(`Empresa "${created.name}" criada e ${cleanAdmin} definido como Administrador!`);
+      } else {
+        showToast(`Empresa "${created.name}" criada! Agora vincule o administrador abaixo.`);
+      }
       return created;
     } catch (err) {
       surfaceFatalError(err);
@@ -541,11 +590,32 @@ export default function App() {
       if (activeSystemId === systemId) {
         setBoundSystemName(name);
       }
-      showToast('Nome do sistema atualizado!');
+      showToast('Nome da empresa atualizado!');
       return true;
     } catch (err) {
       surfaceFatalError(err);
       return false;
+    }
+  };
+
+  const handleToggleSystemActive = async (system: SharedSystem): Promise<void> => {
+    if (!currentUser || !isMasterOwner) return;
+    const nextActive = !system.active;
+    if (!nextActive) {
+      const ok = await showConfirm(
+        'Suspender Empresa',
+        `Deseja suspender o acesso de "${system.name}"? Todos os usuários desta empresa ficarão temporariamente bloqueados até você reativar.`
+      );
+      if (!ok) return;
+    }
+    try {
+      await toggleSharedSystemActiveInCloud(system.id, nextActive);
+      showToast(
+        nextActive ? `Empresa "${system.name}" reativada!` : `Empresa "${system.name}" suspensa.`,
+        'info'
+      );
+    } catch (err) {
+      surfaceFatalError(err);
     }
   };
 
@@ -554,11 +624,11 @@ export default function App() {
     const linkedEmails = allowedEmails.filter((e) => e.systemId === system.id);
     const linkedMsg =
       linkedEmails.length > 0
-        ? ` Os ${linkedEmails.length} e-mail(s) vinculado(s) voltarão para o ambiente individual.`
+        ? ` Os ${linkedEmails.length} e-mail(s) vinculado(s) perderão o vínculo com esta empresa.`
         : '';
     const ok = await showConfirm(
-      'Excluir Sistema Compartilhado',
-      `Deseja excluir o sistema "${system.name}" e todos os lançamentos/contas salvos nele?${linkedMsg}`
+      'Excluir Empresa',
+      `Deseja excluir a empresa "${system.name}" e todos os lançamentos/contas salvos no banco dela?${linkedMsg}`
     );
     if (!ok) return;
 
@@ -572,7 +642,7 @@ export default function App() {
         }
         setActiveSystemId('');
       }
-      showToast(`Sistema "${system.name}" excluído.`);
+      showToast(`Empresa "${system.name}" excluída.`);
     } catch (err) {
       surfaceFatalError(err);
     }
@@ -581,27 +651,80 @@ export default function App() {
   const handleAddAllowedEmail = async (
     email: string,
     label: string,
-    systemId: string
+    systemId: string,
+    role: CompanyRole
   ): Promise<boolean> => {
-    if (!currentUser || !isMasterOwner) return false;
+    if (!currentUser || !canManageUsers) return false;
     const normalized = normalizeEmail(email);
+    if (isMasterOwnerEmail(normalized)) return false;
+
     const existing = allowedEmails.find((item) => item.email === normalized);
+
+    if (isMasterOwner) {
+      const targetSystemId = systemId;
+      const targetRole: CompanyRole = targetSystemId ? role : 'member';
+      try {
+        await saveAllowedEmailToCloud(
+          currentUser.uid,
+          currentUser.email || MASTER_OWNER_EMAIL,
+          normalized,
+          label || existing?.label || '',
+          targetSystemId,
+          targetRole,
+          true,
+          !!existing
+        );
+        showToast(
+          existing
+            ? `Acesso de ${normalized} atualizado!`
+            : `${normalized} liberado para acessar o sistema!`
+        );
+        return true;
+      } catch (err) {
+        surfaceFatalError(err);
+        return false;
+      }
+    }
+
+    // Administrador da Empresa: só pode adicionar/reativar usuários secundários dentro da própria empresa
+    if (!activeSystemId) return false;
+    if (existing) {
+      if (existing.role === 'admin') {
+        showToast('Este e-mail já é Administrador desta empresa.', 'error');
+        return false;
+      }
+      try {
+        await updateCompanyMemberInCloud(normalized, label || existing.label, true);
+        showToast(`Usuário ${normalized} atualizado e liberado!`);
+        return true;
+      } catch (err) {
+        surfaceFatalError(err);
+        return false;
+      }
+    }
+
     try {
       await saveAllowedEmailToCloud(
         currentUser.uid,
+        currentUser.email || '',
         normalized,
-        label || existing?.label || '',
-        systemId,
+        label,
+        activeSystemId,
+        'member',
         true,
-        !!existing
+        false
       );
-      showToast(
-        existing
-          ? `Acesso de ${normalized} atualizado e liberado!`
-          : `${normalized} liberado para acessar o sistema!`
-      );
+      showToast(`${normalized} adicionado à equipe da empresa!`);
       return true;
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
+        showToast(
+          'Não foi possível adicionar este e-mail. Ele pode já estar vinculado a outra empresa.',
+          'error'
+        );
+        return false;
+      }
       surfaceFatalError(err);
       return false;
     }
@@ -612,17 +735,20 @@ export default function App() {
     systemId: string
   ): Promise<void> => {
     if (!currentUser || !isMasterOwner) return;
+    const nextRole: CompanyRole = systemId ? entry.role : 'member';
     try {
       await saveAllowedEmailToCloud(
         currentUser.uid,
+        currentUser.email || MASTER_OWNER_EMAIL,
         entry.email,
         entry.label,
         systemId,
+        nextRole,
         entry.active,
         true
       );
       const sysName = systemId
-        ? sharedSystems.find((s) => s.id === systemId)?.name || 'Sistema'
+        ? sharedSystems.find((s) => s.id === systemId)?.name || 'Empresa'
         : 'Individual';
       showToast(`${entry.email} vinculado a: ${sysName}`, 'info');
     } catch (err) {
@@ -630,17 +756,49 @@ export default function App() {
     }
   };
 
-  const handleToggleAllowedEmail = async (entry: AllowedEmail): Promise<void> => {
-    if (!currentUser || !isMasterOwner) return;
+  const handleUpdateAllowedEmailRole = async (
+    entry: AllowedEmail,
+    role: CompanyRole
+  ): Promise<void> => {
+    if (!currentUser || !isMasterOwner || !entry.systemId) return;
     try {
       await saveAllowedEmailToCloud(
         currentUser.uid,
+        currentUser.email || MASTER_OWNER_EMAIL,
         entry.email,
         entry.label,
         entry.systemId,
-        !entry.active,
+        role,
+        entry.active,
         true
       );
+      showToast(
+        `${entry.email} definido como ${role === 'admin' ? 'Administrador Principal' : 'Usuário Secundário'}.`,
+        'info'
+      );
+    } catch (err) {
+      surfaceFatalError(err);
+    }
+  };
+
+  const handleToggleAllowedEmail = async (entry: AllowedEmail): Promise<void> => {
+    if (!currentUser || !canManageUsers) return;
+    try {
+      if (isMasterOwner) {
+        await saveAllowedEmailToCloud(
+          currentUser.uid,
+          currentUser.email || MASTER_OWNER_EMAIL,
+          entry.email,
+          entry.label,
+          entry.systemId,
+          entry.role,
+          !entry.active,
+          true
+        );
+      } else {
+        if (entry.role !== 'member') return;
+        await updateCompanyMemberInCloud(entry.email, entry.label, !entry.active);
+      }
       showToast(
         entry.active ? `Acesso de ${entry.email} bloqueado.` : `Acesso de ${entry.email} liberado!`,
         'info'
@@ -651,9 +809,10 @@ export default function App() {
   };
 
   const handleDeleteAllowedEmail = async (entry: AllowedEmail): Promise<void> => {
-    if (!currentUser || !isMasterOwner) return;
+    if (!currentUser || !canManageUsers) return;
+    if (!isMasterOwner && entry.role !== 'member') return;
     const ok = await showConfirm(
-      'Remover E-mail Liberado',
+      'Remover Usuário',
       `Deseja remover "${entry.email}" da lista? Esta conta Gmail não conseguirá mais entrar no sistema.`
     );
     if (!ok) return;
@@ -1005,7 +1164,9 @@ export default function App() {
   const pendingPayablesCount = appState.transactions.filter(
     (tx) => tx.type === 'expense' && !tx.isTransfer && tx.status === 'pending'
   ).length;
-  const allowedEmailsCount = allowedEmails.filter((item) => item.active).length + 1;
+  const usersBadgeCount = isMasterOwner
+    ? sharedSystems.length
+    : allowedEmails.filter((item) => item.active).length;
   const isEmptyData = appState.transactions.length === 0 && appState.accounts.length === 0;
 
   return (
@@ -1017,7 +1178,8 @@ export default function App() {
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         pendingPayablesCount={pendingPayablesCount}
         isMasterOwner={isMasterOwner}
-        allowedEmailsCount={allowedEmailsCount}
+        canManageUsers={canManageUsers}
+        usersBadgeCount={usersBadgeCount}
         sharedSystems={sharedSystems}
         activeSystemId={activeSystemId}
         activeSystemName={activeSystemName}
@@ -1058,6 +1220,7 @@ export default function App() {
             }
           }}
           activeSystemName={activeSystemName}
+          isMasterOwner={isMasterOwner}
           isDark={isDark}
           onToggleTheme={() => setIsDark((d) => !d)}
         />
@@ -1177,24 +1340,29 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'users' && isMasterOwner && (
+          {currentTab === 'users' && canManageUsers && (
             <UsersView
+              isMasterOwner={isMasterOwner}
+              userEmail={currentUser.email || ''}
               masterOwnerEmail={MASTER_OWNER_EMAIL}
               sharedSystems={sharedSystems}
               activeSystemId={activeSystemId}
+              currentCompanyName={activeSystemName}
               allowedEmails={allowedEmails}
               onCreateSystem={handleCreateSystem}
               onRenameSystem={handleRenameSystem}
+              onToggleSystemActive={handleToggleSystemActive}
               onDeleteSystem={handleDeleteSystem}
               onSelectActiveSystem={(id) => handleChangeActiveSystem(id, true)}
               onAddAllowedEmail={handleAddAllowedEmail}
               onUpdateAllowedEmailSystem={handleUpdateAllowedEmailSystem}
+              onUpdateAllowedEmailRole={handleUpdateAllowedEmailRole}
               onToggleAllowedEmail={handleToggleAllowedEmail}
               onDeleteAllowedEmail={handleDeleteAllowedEmail}
             />
           )}
 
-          {currentTab === 'users' && !isMasterOwner && (
+          {currentTab === 'users' && !canManageUsers && (
             <DashboardView
               appState={appState}
               selectedMonth={selectedMonth}

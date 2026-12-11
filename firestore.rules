@@ -51,12 +51,16 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'fernandobatistasena@gmail.com';
     }
 
+    function hasVerifiedTokenEmail() {
+      return isVerifiedUser()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string;
+    }
+
     function isAllowedEmail() {
       return isMasterOwner()
         || (
-          isVerifiedUser()
-          && ('email' in request.auth.token)
-          && request.auth.token.email is string
+          hasVerifiedTokenEmail()
           && exists(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower()))
           && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.active == true
         );
@@ -66,17 +70,49 @@ service cloud.firestore {
       return isAllowedEmail() && request.auth.uid == userId;
     }
 
+    function isSystemActive(systemId) {
+      return exists(/databases/$(database)/documents/systems/$(systemId))
+        && get(/databases/$(database)/documents/systems/$(systemId)).data.id == systemId
+        && (
+          !('active' in get(/databases/$(database)/documents/systems/$(systemId)).data)
+          || get(/databases/$(database)/documents/systems/$(systemId)).data.active == true
+        );
+    }
+
+    function isBoundToSystem(systemId) {
+      return hasVerifiedTokenEmail()
+        && exists(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.active == true
+        && ('systemId' in get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data)
+        && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.systemId == systemId;
+    }
+
     function hasSystemAccess(systemId) {
       return isMasterOwner()
-        || (
-          isVerifiedUser()
-          && ('email' in request.auth.token)
-          && request.auth.token.email is string
-          && exists(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower()))
-          && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.active == true
-          && ('systemId' in get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data)
-          && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.systemId == systemId
-        );
+        || (isBoundToSystem(systemId) && isSystemActive(systemId));
+    }
+
+    function requesterSystemId() {
+      return get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.systemId;
+    }
+
+    function isVerifiedCompanyAdmin() {
+      return hasVerifiedTokenEmail()
+        && exists(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.active == true
+        && ('role' in get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data)
+        && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.role == 'admin'
+        && ('systemId' in get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data)
+        && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.systemId is string
+        && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.systemId.size() >= 1;
+    }
+
+    function isCompanyAdminOf(systemId) {
+      return systemId is string
+        && systemId.size() >= 1
+        && isVerifiedCompanyAdmin()
+        && requesterSystemId() == systemId
+        && isSystemActive(systemId);
     }
 
     function hasValidWorkspaceParent(userId) {
@@ -101,11 +137,12 @@ service cloud.firestore {
     }
 
     function isValidSystemWorkspace(data, systemId) {
-      return data.keys().hasAll(['id', 'name', 'isSeedData', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'isSeedData', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'name', 'active', 'isSeedData', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'active', 'isSeedData', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.id == systemId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.active is bool
         && data.isSeedData is bool
         && isValidId(data.createdByUid)
         && data.createdByEmail is string
@@ -206,18 +243,18 @@ service cloud.firestore {
     }
 
     function isValidAllowedEmail(data, emailId) {
-      return data.keys().hasAll(['email', 'label', 'systemId', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'label', 'systemId', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['email', 'label', 'systemId', 'role', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'label', 'systemId', 'role', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
         && isValidEmailId(data.email)
         && data.email == emailId
+        && data.email != 'fernandobatistasena@gmail.com'
         && data.label is string && data.label.size() <= 60
         && isValidOptionalId(data.systemId)
         && (data.systemId == '' || exists(/databases/$(database)/documents/systems/$(data.systemId)))
+        && data.role in ['admin', 'member']
         && data.active is bool
         && isValidId(data.addedByUid)
-        && data.addedByUid == request.auth.uid
-        && data.addedByEmail is string
-        && data.addedByEmail == 'fernandobatistasena@gmail.com'
+        && isValidEmailId(data.addedByEmail)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -227,28 +264,57 @@ service cloud.firestore {
         && isVerifiedUser()
         && (
           isMasterOwner()
-          || (('email' in request.auth.token) && request.auth.token.email is string && request.auth.token.email.lower() == emailId)
+          || (hasVerifiedTokenEmail() && request.auth.token.email.lower() == emailId)
+          || (('systemId' in existing()) && isCompanyAdminOf(existing().systemId))
         );
-      allow list: if isMasterOwner() && existing().addedByEmail == 'fernandobatistasena@gmail.com';
+      allow list: if isMasterOwner()
+        || (
+          isVerifiedCompanyAdmin()
+          && existing().systemId == requesterSystemId()
+          && isSystemActive(requesterSystemId())
+        );
       allow create: if isValidEmailId(emailId)
-        && isMasterOwner()
         && isValidAllowedEmail(incoming(), emailId)
+        && incoming().addedByUid == request.auth.uid
+        && hasVerifiedTokenEmail()
+        && incoming().addedByEmail == request.auth.token.email.lower()
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isMasterOwner()
+          || (isCompanyAdminOf(incoming().systemId) && incoming().role == 'member')
+        );
       allow update: if isValidEmailId(emailId)
-        && isMasterOwner()
         && isValidAllowedEmail(incoming(), emailId)
         && incoming().email == existing().email
         && incoming().addedByUid == existing().addedByUid
         && incoming().addedByEmail == existing().addedByEmail
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'systemId', 'active', 'updatedAt']);
-      allow delete: if isValidEmailId(emailId) && isMasterOwner();
+        && (
+          (isMasterOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'systemId', 'role', 'active', 'updatedAt']))
+          || (
+            isCompanyAdminOf(existing().systemId)
+            && ('role' in existing())
+            && existing().role == 'member'
+            && incoming().systemId == existing().systemId
+            && incoming().role == 'member'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'active', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidEmailId(emailId)
+        && (
+          isMasterOwner()
+          || (
+            isCompanyAdminOf(existing().systemId)
+            && ('role' in existing())
+            && existing().role == 'member'
+          )
+        );
     }
 
     match /systems/{systemId} {
-      allow get: if isValidId(systemId) && hasSystemAccess(systemId);
+      allow get: if isValidId(systemId) && (isMasterOwner() || isBoundToSystem(systemId));
       allow list: if isMasterOwner() && existing().createdByEmail == 'fernandobatistasena@gmail.com';
       allow create: if isValidId(systemId)
         && isMasterOwner()
@@ -265,8 +331,8 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isMasterOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'isSeedData', 'updatedAt'])) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['isSeedData', 'updatedAt'])
+          (isMasterOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'active', 'isSeedData', 'updatedAt'])) ||
+          (incoming().active == existing().active && incoming().diff(existing()).affectedKeys().hasOnly(['isSeedData', 'updatedAt']))
         );
       allow delete: if isValidId(systemId) && isMasterOwner();
 

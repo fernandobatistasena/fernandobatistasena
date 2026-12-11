@@ -1,8 +1,9 @@
 import React from 'react';
+import { AccessDeniedReason } from '../types';
 
 interface AccessDeniedScreenProps {
   userEmail: string | null;
-  reason: 'unverified' | 'not-listed' | 'disabled';
+  reason: AccessDeniedReason;
   isSwitching: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
@@ -22,11 +23,13 @@ export const AccessDeniedScreen: React.FC<AccessDeniedScreenProps> = ({
   const logoUrl = `${import.meta.env.BASE_URL}assets/aistudio/FSENA_01b72fda.jpeg`;
 
   const description =
-    reason === 'disabled'
-      ? 'Este e-mail Gmail está temporariamente bloqueado pelo administrador do sistema.'
+    reason === 'system-disabled'
+      ? 'O acesso desta empresa está temporariamente suspenso pelo administrador da plataforma.'
+      : reason === 'disabled'
+      ? 'Este e-mail Gmail está temporariamente bloqueado pelo administrador.'
       : reason === 'unverified'
       ? 'Sua conta Google precisa ter um e-mail verificado para acessar este aplicativo.'
-      : 'Este e-mail Gmail ainda não foi liberado pelo administrador para acessar o FSena Finance.';
+      : 'Este e-mail Gmail ainda não foi liberado para acessar o FSena Finance.';
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 relative">

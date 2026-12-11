@@ -13,6 +13,7 @@ interface HeaderProps {
   onOpenMobileSidebar: () => void;
   onQuickAdd: () => void;
   activeSystemName?: string | null;
+  isMasterOwner?: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
 }
@@ -41,6 +42,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenMobileSidebar,
   onQuickAdd,
   activeSystemName,
+  isMasterOwner,
   isDark,
   onToggleTheme,
 }) => {
@@ -72,7 +74,11 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
         <div className="min-w-0 flex items-center gap-2.5">
           <h1 id="pageTitle" className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">
-            {TAB_TITLES[currentTab] || 'FSena Finance'}
+            {currentTab === 'users'
+              ? isMasterOwner
+                ? 'Empresas & Acessos'
+                : 'Usuários da Empresa'
+              : TAB_TITLES[currentTab] || 'FSena Finance'}
           </h1>
           {activeSystemName && currentTab !== 'users' && (
             <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-xs font-semibold shrink-0">
