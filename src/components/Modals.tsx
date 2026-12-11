@@ -444,7 +444,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Data / Vencimento *
+                Data *
               </label>
               <input
                 type="date"
