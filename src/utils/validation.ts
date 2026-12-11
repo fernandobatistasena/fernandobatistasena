@@ -12,6 +12,7 @@ export const VALIDATION_LIMITS = {
   PROFILE_NAME_MAX: 60,
   EMAIL_MAX: 128,
   EMAIL_LABEL_MAX: 60,
+  SYSTEM_NAME_MAX: 80,
   EMAIL_REGEX: /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/,
   ACCOUNT_NAME_MAX: 80,
   ACCOUNT_TYPE_MAX: 50,
@@ -220,6 +221,7 @@ export function sanitizeTransactionForCloud(tx: Transaction, ownerId: string): C
 export interface CloudAllowedEmailPayload {
   email: string;
   label: string;
+  systemId: string;
   active: boolean;
   addedByUid: string;
   addedByEmail: string;
@@ -228,6 +230,7 @@ export interface CloudAllowedEmailPayload {
 export function sanitizeAllowedEmailForCloud(
   rawEmail: string,
   label: string,
+  systemId: string,
   active: boolean,
   addedByUid: string
 ): CloudAllowedEmailPayload {
@@ -238,8 +241,36 @@ export function sanitizeAllowedEmailForCloud(
   return {
     email,
     label: String(label || '').trim().slice(0, VALIDATION_LIMITS.EMAIL_LABEL_MAX),
+    systemId: sanitizeOptionalId(systemId),
     active,
     addedByUid: sanitizeId(addedByUid, 'uid'),
     addedByEmail: MASTER_OWNER_EMAIL,
+  };
+}
+
+export interface CloudSharedSystemPayload {
+  id: string;
+  name: string;
+  isSeedData: boolean;
+  createdByUid: string;
+  createdByEmail: string;
+}
+
+export function sanitizeSharedSystemForCloud(
+  id: string,
+  name: string,
+  isSeedData: boolean,
+  createdByUid: string
+): CloudSharedSystemPayload {
+  const cleanName = String(name || '').trim().slice(0, VALIDATION_LIMITS.SYSTEM_NAME_MAX);
+  if (!cleanName) {
+    throw new Error('Informe um nome para o sistema.');
+  }
+  return {
+    id: sanitizeId(id, 'sys'),
+    name: cleanName,
+    isSeedData: !!isSeedData,
+    createdByUid: sanitizeId(createdByUid, 'uid'),
+    createdByEmail: MASTER_OWNER_EMAIL,
   };
 }

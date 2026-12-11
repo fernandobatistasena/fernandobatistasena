@@ -66,9 +66,27 @@ service cloud.firestore {
       return isAllowedEmail() && request.auth.uid == userId;
     }
 
+    function hasSystemAccess(systemId) {
+      return isMasterOwner()
+        || (
+          isVerifiedUser()
+          && ('email' in request.auth.token)
+          && request.auth.token.email is string
+          && exists(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower()))
+          && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.active == true
+          && ('systemId' in get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data)
+          && get(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.systemId == systemId
+        );
+    }
+
     function hasValidWorkspaceParent(userId) {
       return exists(/databases/$(database)/documents/users/$(userId))
         && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    function hasValidSystemParent(systemId) {
+      return exists(/databases/$(database)/documents/systems/$(systemId))
+        && get(/databases/$(database)/documents/systems/$(systemId)).data.id == systemId;
     }
 
     function isValidUserWorkspace(data, userId) {
@@ -82,14 +100,27 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidAccount(data, userId, accountId) {
+    function isValidSystemWorkspace(data, systemId) {
+      return data.keys().hasAll(['id', 'name', 'isSeedData', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'isSeedData', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == systemId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.isSeedData is bool
+        && isValidId(data.createdByUid)
+        && data.createdByEmail is string
+        && data.createdByEmail == 'fernandobatistasena@gmail.com'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccount(data, workspaceId, accountId) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'type', 'initialBalance', 'pixKey', 'color', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'ownerId', 'name', 'type', 'initialBalance', 'pixKey', 'color', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.id == accountId
         && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && data.ownerId == workspaceId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.type is string && data.type.size() >= 1 && data.type.size() <= 50
         && data.initialBalance is number
@@ -100,14 +131,13 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidCreditCard(data, userId, cardId) {
+    function isValidCreditCard(data, workspaceId, cardId) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'limit', 'closingDay', 'dueDay', 'color', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'ownerId', 'name', 'limit', 'closingDay', 'dueDay', 'color', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.id == cardId
         && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && data.ownerId == workspaceId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.limit is number
         && data.limit > 0 && data.limit <= 999999999
@@ -120,14 +150,13 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidCategory(data, userId, categoryId) {
+    function isValidCategory(data, workspaceId, categoryId) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'type', 'icon', 'color', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'ownerId', 'name', 'type', 'icon', 'color', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.id == categoryId
         && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && data.ownerId == workspaceId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
         && data.type in ['expense', 'income']
         && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 60 && data.icon.matches('^fa-[a-z0-9\\-]+$')
@@ -136,24 +165,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidUserProfile(data, userId, profileId) {
-      return data.keys().hasAll(['id', 'ownerId', 'name', 'role', 'avatarColor', 'pinHash', 'active', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'name', 'role', 'avatarColor', 'pinHash', 'active', 'createdAt', 'updatedAt'])
-        && isValidId(data.id)
-        && data.id == profileId
-        && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
-        && data.role in ['admin', 'member']
-        && isValidColor(data.avatarColor)
-        && data.pinHash is string && data.pinHash.size() <= 64 && data.pinHash.matches('^(|[a-f0-9]{64})$')
-        && data.active is bool
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidTransaction(data, userId, txId) {
+    function isValidTransaction(data, workspaceId, txId) {
       return data.keys().hasAll([
           'id', 'ownerId', 'type', 'description', 'amount', 'date', 'categoryId',
           'targetType', 'targetId', 'status', 'recurrenceTag', 'installmentGroupId',
@@ -170,8 +182,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.id == txId
         && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && data.ownerId == workspaceId
         && data.type in ['expense', 'income']
         && data.description is string && data.description.size() >= 1 && data.description.size() <= 200
         && data.amount is number && data.amount > 0 && data.amount <= 999999999
@@ -195,11 +206,13 @@ service cloud.firestore {
     }
 
     function isValidAllowedEmail(data, emailId) {
-      return data.keys().hasAll(['email', 'label', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'label', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['email', 'label', 'systemId', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'label', 'systemId', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
         && isValidEmailId(data.email)
         && data.email == emailId
         && data.label is string && data.label.size() <= 60
+        && isValidOptionalId(data.systemId)
+        && (data.systemId == '' || exists(/databases/$(database)/documents/systems/$(data.systemId)))
         && data.active is bool
         && isValidId(data.addedByUid)
         && data.addedByUid == request.auth.uid
@@ -230,8 +243,128 @@ service cloud.firestore {
         && incoming().addedByEmail == existing().addedByEmail
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'active', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'systemId', 'active', 'updatedAt']);
       allow delete: if isValidEmailId(emailId) && isMasterOwner();
+    }
+
+    match /systems/{systemId} {
+      allow get: if isValidId(systemId) && hasSystemAccess(systemId);
+      allow list: if isMasterOwner() && existing().createdByEmail == 'fernandobatistasena@gmail.com';
+      allow create: if isValidId(systemId)
+        && isMasterOwner()
+        && isValidSystemWorkspace(incoming(), systemId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(systemId)
+        && hasSystemAccess(systemId)
+        && isValidSystemWorkspace(incoming(), systemId)
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isMasterOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'isSeedData', 'updatedAt'])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['isSeedData', 'updatedAt'])
+        );
+      allow delete: if isValidId(systemId) && isMasterOwner();
+
+      match /accounts/{accountId} {
+        allow get: if isValidId(systemId) && isValidId(accountId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
+        allow list: if hasSystemAccess(systemId) && existing().ownerId == systemId;
+        allow create: if isValidId(systemId)
+          && isValidId(accountId)
+          && hasSystemAccess(systemId)
+          && isValidAccount(incoming(), systemId, accountId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidSystemParent(systemId);
+        allow update: if isValidId(systemId)
+          && isValidId(accountId)
+          && hasSystemAccess(systemId)
+          && isValidAccount(incoming(), systemId, accountId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'initialBalance', 'pixKey', 'color', 'updatedAt'])
+          && hasValidSystemParent(systemId);
+        allow delete: if isValidId(systemId) && isValidId(accountId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
+      }
+
+      match /cards/{cardId} {
+        allow get: if isValidId(systemId) && isValidId(cardId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
+        allow list: if hasSystemAccess(systemId) && existing().ownerId == systemId;
+        allow create: if isValidId(systemId)
+          && isValidId(cardId)
+          && hasSystemAccess(systemId)
+          && isValidCreditCard(incoming(), systemId, cardId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidSystemParent(systemId);
+        allow update: if isValidId(systemId)
+          && isValidId(cardId)
+          && hasSystemAccess(systemId)
+          && isValidCreditCard(incoming(), systemId, cardId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'limit', 'closingDay', 'dueDay', 'color', 'updatedAt'])
+          && hasValidSystemParent(systemId);
+        allow delete: if isValidId(systemId) && isValidId(cardId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
+      }
+
+      match /categories/{categoryId} {
+        allow get: if isValidId(systemId) && isValidId(categoryId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
+        allow list: if hasSystemAccess(systemId) && existing().ownerId == systemId;
+        allow create: if isValidId(systemId)
+          && isValidId(categoryId)
+          && hasSystemAccess(systemId)
+          && isValidCategory(incoming(), systemId, categoryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidSystemParent(systemId);
+        allow update: if isValidId(systemId)
+          && isValidId(categoryId)
+          && hasSystemAccess(systemId)
+          && isValidCategory(incoming(), systemId, categoryId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'icon', 'color', 'updatedAt'])
+          && hasValidSystemParent(systemId);
+        allow delete: if isValidId(systemId) && isValidId(categoryId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
+      }
+
+      match /transactions/{txId} {
+        allow get: if isValidId(systemId) && isValidId(txId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
+        allow list: if hasSystemAccess(systemId) && existing().ownerId == systemId;
+        allow create: if isValidId(systemId)
+          && isValidId(txId)
+          && hasSystemAccess(systemId)
+          && isValidTransaction(incoming(), systemId, txId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidSystemParent(systemId);
+        allow update: if isValidId(systemId)
+          && isValidId(txId)
+          && hasSystemAccess(systemId)
+          && isValidTransaction(incoming(), systemId, txId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasValidSystemParent(systemId)
+          && (
+            (!existing().isTransfer && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'description', 'amount', 'date', 'categoryId', 'targetType', 'targetId', 'status', 'createdByProfileId', 'createdByName', 'updatedAt'])) ||
+            (!existing().isTransfer && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'targetType', 'targetId', 'date', 'updatedAt'])) ||
+            (existing().isTransfer && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'amount', 'date', 'targetId', 'transferPeerAccountId', 'createdByProfileId', 'createdByName', 'updatedAt']))
+          );
+        allow delete: if isValidId(systemId) && isValidId(txId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
+      }
     }
 
     match /users/{userId} {
@@ -251,32 +384,9 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['isSeedData', 'updatedAt']);
       allow delete: if false;
 
-      match /profiles/{profileId} {
-        allow get: if isValidId(userId) && isValidId(profileId) && isOwner(userId) && hasValidWorkspaceParent(userId);
-        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(userId)
-          && isValidId(profileId)
-          && isOwner(userId)
-          && isValidUserProfile(incoming(), userId, profileId)
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
-          && hasValidWorkspaceParent(userId);
-        allow update: if isValidId(userId)
-          && isValidId(profileId)
-          && isOwner(userId)
-          && isValidUserProfile(incoming(), userId, profileId)
-          && incoming().id == existing().id
-          && incoming().ownerId == existing().ownerId
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'avatarColor', 'pinHash', 'active', 'updatedAt'])
-          && hasValidWorkspaceParent(userId);
-        allow delete: if isValidId(userId) && isValidId(profileId) && isOwner(userId) && hasValidWorkspaceParent(userId);
-      }
-
       match /accounts/{accountId} {
         allow get: if isValidId(userId) && isValidId(accountId) && isOwner(userId) && hasValidWorkspaceParent(userId);
-        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == userId;
         allow create: if isValidId(userId)
           && isValidId(accountId)
           && isOwner(userId)
@@ -299,7 +409,7 @@ service cloud.firestore {
 
       match /cards/{cardId} {
         allow get: if isValidId(userId) && isValidId(cardId) && isOwner(userId) && hasValidWorkspaceParent(userId);
-        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == userId;
         allow create: if isValidId(userId)
           && isValidId(cardId)
           && isOwner(userId)
@@ -322,7 +432,7 @@ service cloud.firestore {
 
       match /categories/{categoryId} {
         allow get: if isValidId(userId) && isValidId(categoryId) && isOwner(userId) && hasValidWorkspaceParent(userId);
-        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == userId;
         allow create: if isValidId(userId)
           && isValidId(categoryId)
           && isOwner(userId)
@@ -345,7 +455,7 @@ service cloud.firestore {
 
       match /transactions/{txId} {
         allow get: if isValidId(userId) && isValidId(txId) && isOwner(userId) && hasValidWorkspaceParent(userId);
-        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == userId;
         allow create: if isValidId(userId)
           && isValidId(txId)
           && isOwner(userId)

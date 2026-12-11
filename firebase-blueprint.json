@@ -2,7 +2,7 @@
   "entities": {
     "UserWorkspace": {
       "title": "UserWorkspace",
-      "description": "Root workspace document for an authenticated FSena Finance user.",
+      "description": "Root personal workspace document for an authenticated FSena Finance user.",
       "type": "object",
       "properties": {
         "uid": {
@@ -29,9 +29,50 @@
       },
       "required": ["uid", "isSeedData", "createdAt", "updatedAt"]
     },
+    "SharedSystem": {
+      "title": "SharedSystem",
+      "description": "Shared financial system workspace bound to one or more authorized Gmail accounts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "isSeedData": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "isSeedData", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
     "Account": {
       "title": "Account",
-      "description": "Bank account, digital wallet, or cash account belonging to a user.",
+      "description": "Bank account, digital wallet, or cash account belonging to a personal or shared workspace.",
       "type": "object",
       "properties": {
         "id": {
@@ -82,7 +123,7 @@
     },
     "CreditCard": {
       "title": "CreditCard",
-      "description": "Credit card configuration belonging to a user.",
+      "description": "Credit card configuration belonging to a personal or shared workspace.",
       "type": "object",
       "properties": {
         "id": {
@@ -130,7 +171,7 @@
     },
     "Category": {
       "title": "Category",
-      "description": "Expense or income category belonging to a user.",
+      "description": "Expense or income category belonging to a personal or shared workspace.",
       "type": "object",
       "properties": {
         "id": {
@@ -179,7 +220,7 @@
     },
     "Transaction": {
       "title": "Transaction",
-      "description": "Financial transaction, payable, installment item, or inter-account transfer belonging to a user.",
+      "description": "Financial transaction, payable, installment item, or inter-account transfer belonging to a workspace.",
       "type": "object",
       "properties": {
         "id": {
@@ -304,70 +345,9 @@
         "updatedAt"
       ]
     },
-    "UserProfile": {
-      "title": "UserProfile",
-      "description": "In-app user profile sharing the same Google account workspace.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "role": {
-          "type": "string",
-          "enum": ["admin", "member"]
-        },
-        "avatarColor": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 20,
-          "pattern": "^#[0-9a-fA-F]{6}$"
-        },
-        "pinHash": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^(|[a-f0-9]{64})$"
-        },
-        "active": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "id",
-        "ownerId",
-        "name",
-        "role",
-        "avatarColor",
-        "pinHash",
-        "active",
-        "createdAt",
-        "updatedAt"
-      ]
-    },
     "AllowedEmail": {
       "title": "AllowedEmail",
-      "description": "Allowlisted Google email authorized by the system owner to sign in and maintain a workspace.",
+      "description": "Allowlisted Google email authorized by the system owner, optionally bound to a SharedSystem.",
       "type": "object",
       "properties": {
         "email": {
@@ -379,6 +359,11 @@
         "label": {
           "type": "string",
           "maxLength": 60
+        },
+        "systemId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^(|[a-zA-Z0-9_\\-]+)$"
         },
         "active": {
           "type": "boolean"
@@ -403,37 +388,53 @@
           "format": "date-time"
         }
       },
-      "required": ["email", "label", "active", "addedByUid", "addedByEmail", "createdAt", "updatedAt"]
+      "required": ["email", "label", "systemId", "active", "addedByUid", "addedByEmail", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/allowed_emails/{emailId}": {
       "schema": { "$ref": "#/entities/AllowedEmail" },
-      "description": "Owner-managed email allowlist controlling which Google accounts may access the application."
+      "description": "Owner-managed email allowlist controlling which Google accounts may sign in and which shared system they belong to."
+    },
+    "/systems/{systemId}": {
+      "schema": { "$ref": "#/entities/SharedSystem" },
+      "description": "Shared financial systems managed by the master owner."
+    },
+    "/systems/{systemId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/Account" },
+      "description": "Shared system bank accounts and wallets."
+    },
+    "/systems/{systemId}/cards/{cardId}": {
+      "schema": { "$ref": "#/entities/CreditCard" },
+      "description": "Shared system credit cards."
+    },
+    "/systems/{systemId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Shared system income and expense categories."
+    },
+    "/systems/{systemId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Shared system expenses, incomes, payables, installments, and transfers."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserWorkspace" },
-      "description": "User workspace settings and ownership anchor document."
-    },
-    "/users/{userId}/profiles/{profileId}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "In-app user profiles sharing the same Google account."
+      "description": "Personal user workspace settings and ownership anchor document."
     },
     "/users/{userId}/accounts/{accountId}": {
       "schema": { "$ref": "#/entities/Account" },
-      "description": "User bank accounts and wallets."
+      "description": "Personal user bank accounts and wallets."
     },
     "/users/{userId}/cards/{cardId}": {
       "schema": { "$ref": "#/entities/CreditCard" },
-      "description": "User credit cards."
+      "description": "Personal user credit cards."
     },
     "/users/{userId}/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/Category" },
-      "description": "User income and expense categories."
+      "description": "Personal user income and expense categories."
     },
     "/users/{userId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },
-      "description": "User expenses, incomes, payables, installments, and transfers."
+      "description": "Personal user expenses, incomes, payables, installments, and transfers."
     }
   }
 }

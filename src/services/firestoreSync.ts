@@ -15,8 +15,18 @@ import {
   DocumentReference,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { Account, AllowedEmail, AppState, Category, CreditCard, Transaction } from '../types';
-import { createSeedData } from '../utils/seedData';
+import {
+  Account,
+  AllowedEmail,
+  AppState,
+  Category,
+  CreditCard,
+  SharedSystem,
+  Transaction,
+  WorkspaceTarget,
+} from '../types';
+import { generateId } from '../utils/finance';
+import { createCleanWorkspaceData, createSeedData } from '../utils/seedData';
 import {
   isMasterOwnerEmail,
   isValidEmailFormat,
@@ -27,6 +37,7 @@ import {
   sanitizeCardForCloud,
   sanitizeCategoryForCloud,
   sanitizeId,
+  sanitizeSharedSystemForCloud,
   sanitizeTransactionForCloud,
 } from '../utils/validation';
 
@@ -49,15 +60,34 @@ async function commitBatchOps(
   }
 }
 
-function userPath(uid: string): string {
-  return `users/${uid}`;
+function workspacePath(target: WorkspaceTarget): string {
+  return `${target.collection}/${target.id}`;
 }
 
 function subcollectionPath(
-  uid: string,
+  target: WorkspaceTarget,
   sub: 'accounts' | 'cards' | 'categories' | 'transactions'
 ): string {
-  return `users/${uid}/${sub}`;
+  return `${target.collection}/${target.id}/${sub}`;
+}
+
+function workspaceDocRef(target: WorkspaceTarget) {
+  return doc(db, target.collection, target.id);
+}
+
+function workspaceSubCollection(
+  target: WorkspaceTarget,
+  sub: 'accounts' | 'cards' | 'categories' | 'transactions'
+) {
+  return collection(db, target.collection, target.id, sub);
+}
+
+function workspaceSubDoc(
+  target: WorkspaceTarget,
+  sub: 'accounts' | 'cards' | 'categories' | 'transactions',
+  docId: string
+) {
+  return doc(db, target.collection, target.id, sub, docId);
 }
 
 function mapDocToAccount(data: Record<string, unknown>, docId: string): Account {
@@ -121,12 +151,13 @@ function mapDocToTransaction(data: Record<string, unknown>, docId: string): Tran
   };
 }
 
-export async function initializeUserWorkspaceIfNeeded(
+export async function initializePersonalWorkspaceIfNeeded(
   uid: string,
   localFallbackState: AppState | null
 ): Promise<boolean> {
-  const path = userPath(uid);
-  const userRef = doc(db, 'users', uid);
+  const target: WorkspaceTarget = { collection: 'users', id: uid };
+  const path = workspacePath(target);
+  const userRef = workspaceDocRef(target);
 
   let snap;
   try {
@@ -152,26 +183,25 @@ export async function initializeUserWorkspaceIfNeeded(
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 
-  await writeFullWorkspaceCollections(uid, initialState, false);
+  await writeFullWorkspaceCollections(target, initialState, false);
   return !!localFallbackState;
 }
 
 async function writeFullWorkspaceCollections(
-  uid: string,
+  target: WorkspaceTarget,
   state: AppState,
   includeCategories: boolean
 ): Promise<void> {
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
 
-  // Map old IDs -> sanitized IDs so references remain intact even for imported backups
   const accIdMap = new Map<string, string>();
   const cardIdMap = new Map<string, string>();
   const catIdMap = new Map<string, string>();
 
   state.accounts.forEach((acc) => {
-    const clean = sanitizeAccountForCloud(acc, uid);
+    const clean = sanitizeAccountForCloud(acc, target.id);
     accIdMap.set(acc.id, clean.id);
-    const ref = doc(db, 'users', uid, 'accounts', clean.id);
+    const ref = workspaceSubDoc(target, 'accounts', clean.id);
     ops.push((batch) =>
       batch.set(ref, {
         ...clean,
@@ -182,9 +212,9 @@ async function writeFullWorkspaceCollections(
   });
 
   state.cards.forEach((card) => {
-    const clean = sanitizeCardForCloud(card, uid);
+    const clean = sanitizeCardForCloud(card, target.id);
     cardIdMap.set(card.id, clean.id);
-    const ref = doc(db, 'users', uid, 'cards', clean.id);
+    const ref = workspaceSubDoc(target, 'cards', clean.id);
     ops.push((batch) =>
       batch.set(ref, {
         ...clean,
@@ -196,9 +226,9 @@ async function writeFullWorkspaceCollections(
 
   if (includeCategories || state.categories.length > 0) {
     state.categories.forEach((cat) => {
-      const clean = sanitizeCategoryForCloud(cat, uid);
+      const clean = sanitizeCategoryForCloud(cat, target.id);
       catIdMap.set(cat.id, clean.id);
-      const ref = doc(db, 'users', uid, 'categories', clean.id);
+      const ref = workspaceSubDoc(target, 'categories', clean.id);
       ops.push((batch) =>
         batch.set(ref, {
           ...clean,
@@ -226,9 +256,9 @@ async function writeFullWorkspaceCollections(
         categoryId: mappedCatId,
         transferPeerAccountId: mappedPeerId,
       },
-      uid
+      target.id
     );
-    const ref = doc(db, 'users', uid, 'transactions', clean.id);
+    const ref = workspaceSubDoc(target, 'transactions', clean.id);
     ops.push((batch) =>
       batch.set(ref, {
         ...clean,
@@ -239,7 +269,7 @@ async function writeFullWorkspaceCollections(
   });
 
   if (ops.length > 0) {
-    await commitBatchOps(ops, OperationType.WRITE, userPath(uid));
+    await commitBatchOps(ops, OperationType.WRITE, workspacePath(target));
   }
 }
 
@@ -251,15 +281,18 @@ export interface WorkspaceListeners {
   onTransactions: (transactions: Transaction[]) => void;
 }
 
-export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListeners): () => void {
-  const userRef = doc(db, 'users', uid);
-  const accQuery = query(collection(db, 'users', uid, 'accounts'), where('ownerId', '==', uid));
-  const cardQuery = query(collection(db, 'users', uid, 'cards'), where('ownerId', '==', uid));
-  const catQuery = query(collection(db, 'users', uid, 'categories'), where('ownerId', '==', uid));
-  const txQuery = query(collection(db, 'users', uid, 'transactions'), where('ownerId', '==', uid));
+export function subscribeWorkspaceFinanceData(
+  target: WorkspaceTarget,
+  callbacks: WorkspaceListeners
+): () => void {
+  const rootRef = workspaceDocRef(target);
+  const accQuery = query(workspaceSubCollection(target, 'accounts'), where('ownerId', '==', target.id));
+  const cardQuery = query(workspaceSubCollection(target, 'cards'), where('ownerId', '==', target.id));
+  const catQuery = query(workspaceSubCollection(target, 'categories'), where('ownerId', '==', target.id));
+  const txQuery = query(workspaceSubCollection(target, 'transactions'), where('ownerId', '==', target.id));
 
-  const unsubUser = onSnapshot(
-    userRef,
+  const unsubRoot = onSnapshot(
+    rootRef,
     (snap) => {
       if (snap.exists()) {
         const data = snap.data();
@@ -267,7 +300,7 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
       }
     },
     (error) => {
-      handleFirestoreError(error, OperationType.GET, userPath(uid));
+      handleFirestoreError(error, OperationType.GET, workspacePath(target));
     }
   );
 
@@ -278,7 +311,7 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
       callbacks.onAccounts(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, subcollectionPath(uid, 'accounts'));
+      handleFirestoreError(error, OperationType.LIST, subcollectionPath(target, 'accounts'));
     }
   );
 
@@ -289,7 +322,7 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
       callbacks.onCards(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, subcollectionPath(uid, 'cards'));
+      handleFirestoreError(error, OperationType.LIST, subcollectionPath(target, 'cards'));
     }
   );
 
@@ -300,7 +333,7 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
       callbacks.onCategories(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, subcollectionPath(uid, 'categories'));
+      handleFirestoreError(error, OperationType.LIST, subcollectionPath(target, 'categories'));
     }
   );
 
@@ -311,12 +344,12 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
       callbacks.onTransactions(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, subcollectionPath(uid, 'transactions'));
+      handleFirestoreError(error, OperationType.LIST, subcollectionPath(target, 'transactions'));
     }
   );
 
   return () => {
-    unsubUser();
+    unsubRoot();
     unsubAccounts();
     unsubCards();
     unsubCategories();
@@ -324,10 +357,14 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
   };
 }
 
-export async function saveAccountToCloud(uid: string, account: Account, isEdit: boolean): Promise<void> {
-  const clean = sanitizeAccountForCloud(account, uid);
-  const path = `${subcollectionPath(uid, 'accounts')}/${clean.id}`;
-  const ref = doc(db, 'users', uid, 'accounts', clean.id);
+export async function saveAccountToCloud(
+  target: WorkspaceTarget,
+  account: Account,
+  isEdit: boolean
+): Promise<void> {
+  const clean = sanitizeAccountForCloud(account, target.id);
+  const path = `${subcollectionPath(target, 'accounts')}/${clean.id}`;
+  const ref = workspaceSubDoc(target, 'accounts', clean.id);
 
   try {
     if (isEdit) {
@@ -351,20 +388,24 @@ export async function saveAccountToCloud(uid: string, account: Account, isEdit: 
   }
 }
 
-export async function deleteAccountFromCloud(uid: string, accountId: string): Promise<void> {
+export async function deleteAccountFromCloud(target: WorkspaceTarget, accountId: string): Promise<void> {
   const cleanId = sanitizeId(accountId, 'acc');
-  const path = `${subcollectionPath(uid, 'accounts')}/${cleanId}`;
+  const path = `${subcollectionPath(target, 'accounts')}/${cleanId}`;
   try {
-    await commitBatchOps([(b) => b.delete(doc(db, 'users', uid, 'accounts', cleanId))], OperationType.DELETE, path);
+    await commitBatchOps([(b) => b.delete(workspaceSubDoc(target, 'accounts', cleanId))], OperationType.DELETE, path);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
-export async function saveCardToCloud(uid: string, card: CreditCard, isEdit: boolean): Promise<void> {
-  const clean = sanitizeCardForCloud(card, uid);
-  const path = `${subcollectionPath(uid, 'cards')}/${clean.id}`;
-  const ref = doc(db, 'users', uid, 'cards', clean.id);
+export async function saveCardToCloud(
+  target: WorkspaceTarget,
+  card: CreditCard,
+  isEdit: boolean
+): Promise<void> {
+  const clean = sanitizeCardForCloud(card, target.id);
+  const path = `${subcollectionPath(target, 'cards')}/${clean.id}`;
+  const ref = workspaceSubDoc(target, 'cards', clean.id);
 
   try {
     if (isEdit) {
@@ -388,20 +429,24 @@ export async function saveCardToCloud(uid: string, card: CreditCard, isEdit: boo
   }
 }
 
-export async function deleteCardFromCloud(uid: string, cardId: string): Promise<void> {
+export async function deleteCardFromCloud(target: WorkspaceTarget, cardId: string): Promise<void> {
   const cleanId = sanitizeId(cardId, 'card');
-  const path = `${subcollectionPath(uid, 'cards')}/${cleanId}`;
+  const path = `${subcollectionPath(target, 'cards')}/${cleanId}`;
   try {
-    await commitBatchOps([(b) => b.delete(doc(db, 'users', uid, 'cards', cleanId))], OperationType.DELETE, path);
+    await commitBatchOps([(b) => b.delete(workspaceSubDoc(target, 'cards', cleanId))], OperationType.DELETE, path);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
-export async function saveCategoryToCloud(uid: string, category: Category, isEdit: boolean): Promise<void> {
-  const clean = sanitizeCategoryForCloud(category, uid);
-  const path = `${subcollectionPath(uid, 'categories')}/${clean.id}`;
-  const ref = doc(db, 'users', uid, 'categories', clean.id);
+export async function saveCategoryToCloud(
+  target: WorkspaceTarget,
+  category: Category,
+  isEdit: boolean
+): Promise<void> {
+  const clean = sanitizeCategoryForCloud(category, target.id);
+  const path = `${subcollectionPath(target, 'categories')}/${clean.id}`;
+  const ref = workspaceSubDoc(target, 'categories', clean.id);
 
   try {
     if (isEdit) {
@@ -424,21 +469,21 @@ export async function saveCategoryToCloud(uid: string, category: Category, isEdi
   }
 }
 
-export async function deleteCategoryFromCloud(uid: string, categoryId: string): Promise<void> {
+export async function deleteCategoryFromCloud(target: WorkspaceTarget, categoryId: string): Promise<void> {
   const cleanId = sanitizeId(categoryId, 'cat');
-  const path = `${subcollectionPath(uid, 'categories')}/${cleanId}`;
+  const path = `${subcollectionPath(target, 'categories')}/${cleanId}`;
   try {
-    await commitBatchOps([(b) => b.delete(doc(db, 'users', uid, 'categories', cleanId))], OperationType.DELETE, path);
+    await commitBatchOps([(b) => b.delete(workspaceSubDoc(target, 'categories', cleanId))], OperationType.DELETE, path);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
-export async function createTransactionsInCloud(uid: string, txs: Transaction[]): Promise<void> {
-  const path = subcollectionPath(uid, 'transactions');
+export async function createTransactionsInCloud(target: WorkspaceTarget, txs: Transaction[]): Promise<void> {
+  const path = subcollectionPath(target, 'transactions');
   const ops = txs.map((tx) => {
-    const clean = sanitizeTransactionForCloud(tx, uid);
-    const ref = doc(db, 'users', uid, 'transactions', clean.id);
+    const clean = sanitizeTransactionForCloud(tx, target.id);
+    const ref = workspaceSubDoc(target, 'transactions', clean.id);
     return (batch: ReturnType<typeof writeBatch>) =>
       batch.set(ref, {
         ...clean,
@@ -452,10 +497,10 @@ export async function createTransactionsInCloud(uid: string, txs: Transaction[])
   }
 }
 
-export async function updateTransactionInCloud(uid: string, tx: Transaction): Promise<void> {
-  const clean = sanitizeTransactionForCloud(tx, uid);
-  const path = `${subcollectionPath(uid, 'transactions')}/${clean.id}`;
-  const ref = doc(db, 'users', uid, 'transactions', clean.id);
+export async function updateTransactionInCloud(target: WorkspaceTarget, tx: Transaction): Promise<void> {
+  const clean = sanitizeTransactionForCloud(tx, target.id);
+  const path = `${subcollectionPath(target, 'transactions')}/${clean.id}`;
+  const ref = workspaceSubDoc(target, 'transactions', clean.id);
 
   try {
     await updateDoc(ref, {
@@ -476,11 +521,14 @@ export async function updateTransactionInCloud(uid: string, tx: Transaction): Pr
   }
 }
 
-export async function updateTransferPairInCloud(uid: string, transferLegs: Transaction[]): Promise<void> {
-  const path = subcollectionPath(uid, 'transactions');
+export async function updateTransferPairInCloud(
+  target: WorkspaceTarget,
+  transferLegs: Transaction[]
+): Promise<void> {
+  const path = subcollectionPath(target, 'transactions');
   const ops = transferLegs.map((tx) => {
-    const clean = sanitizeTransactionForCloud(tx, uid);
-    const ref = doc(db, 'users', uid, 'transactions', clean.id);
+    const clean = sanitizeTransactionForCloud(tx, target.id);
+    const ref = workspaceSubDoc(target, 'transactions', clean.id);
     return (batch: ReturnType<typeof writeBatch>) =>
       batch.update(ref, {
         description: clean.description,
@@ -500,7 +548,7 @@ export async function updateTransferPairInCloud(uid: string, transferLegs: Trans
 }
 
 export async function patchTransactionStatusInCloud(
-  uid: string,
+  target: WorkspaceTarget,
   txId: string,
   patch: {
     status: 'paid' | 'pending';
@@ -510,8 +558,8 @@ export async function patchTransactionStatusInCloud(
   }
 ): Promise<void> {
   const cleanId = sanitizeId(txId, 'tx');
-  const path = `${subcollectionPath(uid, 'transactions')}/${cleanId}`;
-  const ref = doc(db, 'users', uid, 'transactions', cleanId);
+  const path = `${subcollectionPath(target, 'transactions')}/${cleanId}`;
+  const ref = workspaceSubDoc(target, 'transactions', cleanId);
 
   const payload: Record<string, unknown> = {
     status: patch.status,
@@ -528,11 +576,11 @@ export async function patchTransactionStatusInCloud(
   }
 }
 
-export async function deleteTransactionsInCloud(uid: string, txIds: string[]): Promise<void> {
-  const path = subcollectionPath(uid, 'transactions');
+export async function deleteTransactionsInCloud(target: WorkspaceTarget, txIds: string[]): Promise<void> {
+  const path = subcollectionPath(target, 'transactions');
   const ops = txIds.map((id) => {
     const cleanId = sanitizeId(id, 'tx');
-    const ref = doc(db, 'users', uid, 'transactions', cleanId);
+    const ref = workspaceSubDoc(target, 'transactions', cleanId);
     return (batch: ReturnType<typeof writeBatch>) => batch.delete(ref);
   });
 
@@ -542,15 +590,15 @@ export async function deleteTransactionsInCloud(uid: string, txIds: string[]): P
 }
 
 async function deleteAllDocsInSubcollections(
-  uid: string,
+  target: WorkspaceTarget,
   subs: Array<'accounts' | 'cards' | 'categories' | 'transactions'>
 ): Promise<void> {
   const refsToDelete: DocumentReference[] = [];
 
   for (const sub of subs) {
-    const path = subcollectionPath(uid, sub);
+    const path = subcollectionPath(target, sub);
     try {
-      const q = query(collection(db, 'users', uid, sub), where('ownerId', '==', uid));
+      const q = query(workspaceSubCollection(target, sub), where('ownerId', '==', target.id));
       const snap = await getDocs(q);
       snap.docs.forEach((d) => refsToDelete.push(d.ref));
     } catch (error) {
@@ -560,17 +608,17 @@ async function deleteAllDocsInSubcollections(
 
   if (refsToDelete.length > 0) {
     const ops = refsToDelete.map((ref) => (batch: ReturnType<typeof writeBatch>) => batch.delete(ref));
-    await commitBatchOps(ops, OperationType.DELETE, userPath(uid));
+    await commitBatchOps(ops, OperationType.DELETE, workspacePath(target));
   }
 }
 
-export async function clearSeedInCloud(uid: string, defaultAccount: Account): Promise<void> {
-  await deleteAllDocsInSubcollections(uid, ['accounts', 'cards', 'transactions']);
+export async function clearSeedInCloud(target: WorkspaceTarget, defaultAccount: Account): Promise<void> {
+  await deleteAllDocsInSubcollections(target, ['accounts', 'cards', 'transactions']);
 
-  const cleanAcc = sanitizeAccountForCloud(defaultAccount, uid);
-  const accPath = `${subcollectionPath(uid, 'accounts')}/${cleanAcc.id}`;
+  const cleanAcc = sanitizeAccountForCloud(defaultAccount, target.id);
+  const accPath = `${subcollectionPath(target, 'accounts')}/${cleanAcc.id}`;
   try {
-    await setDoc(doc(db, 'users', uid, 'accounts', cleanAcc.id), {
+    await setDoc(workspaceSubDoc(target, 'accounts', cleanAcc.id), {
       ...cleanAcc,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -580,35 +628,39 @@ export async function clearSeedInCloud(uid: string, defaultAccount: Account): Pr
   }
 
   try {
-    await updateDoc(doc(db, 'users', uid), {
+    await updateDoc(workspaceDocRef(target), {
       isSeedData: false,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, userPath(uid));
+    handleFirestoreError(error, OperationType.UPDATE, workspacePath(target));
   }
 }
 
 export async function replaceWorkspaceInCloud(
-  uid: string,
+  target: WorkspaceTarget,
   nextState: AppState,
   isSeedData: boolean
 ): Promise<void> {
-  await deleteAllDocsInSubcollections(uid, ['accounts', 'cards', 'categories', 'transactions']);
-  await writeFullWorkspaceCollections(uid, nextState, true);
+  await deleteAllDocsInSubcollections(target, ['accounts', 'cards', 'categories', 'transactions']);
+  await writeFullWorkspaceCollections(target, nextState, true);
 
   try {
-    await updateDoc(doc(db, 'users', uid), {
+    await updateDoc(workspaceDocRef(target), {
       isSeedData,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, userPath(uid));
+    handleFirestoreError(error, OperationType.UPDATE, workspacePath(target));
   }
 }
 
+// ======================================================
+// Access Control (Allowed Emails) & Shared Systems
+// ======================================================
+
 export type EmailAccessCheckResult =
-  | { allowed: true }
+  | { allowed: true; systemId: string }
   | { allowed: false; reason: 'unverified' | 'not-listed' | 'disabled' };
 
 export async function checkUserEmailAccess(
@@ -620,7 +672,7 @@ export async function checkUserEmailAccess(
     return { allowed: false, reason: 'unverified' };
   }
   if (isMasterOwnerEmail(normalized)) {
-    return { allowed: true };
+    return { allowed: true, systemId: '' };
   }
   if (!isValidEmailFormat(normalized)) {
     return { allowed: false, reason: 'not-listed' };
@@ -636,7 +688,10 @@ export async function checkUserEmailAccess(
     if (data.active !== true) {
       return { allowed: false, reason: 'disabled' };
     }
-    return { allowed: true };
+    return {
+      allowed: true,
+      systemId: data.systemId ? String(data.systemId) : '',
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -646,9 +701,20 @@ function mapDocToAllowedEmail(data: Record<string, unknown>, docId: string): All
   return {
     email: normalizeEmail(data.email || docId),
     label: String(data.label || ''),
+    systemId: data.systemId ? String(data.systemId) : '',
     active: data.active === true,
     addedByUid: String(data.addedByUid || ''),
     addedByEmail: normalizeEmail(data.addedByEmail || MASTER_OWNER_EMAIL),
+  };
+}
+
+function mapDocToSharedSystem(data: Record<string, unknown>, docId: string): SharedSystem {
+  return {
+    id: String(data.id || docId),
+    name: String(data.name || ''),
+    isSeedData: !!data.isSeedData,
+    createdByUid: String(data.createdByUid || ''),
+    createdByEmail: normalizeEmail(data.createdByEmail || MASTER_OWNER_EMAIL),
   };
 }
 
@@ -677,10 +743,11 @@ export async function saveAllowedEmailToCloud(
   uid: string,
   rawEmail: string,
   label: string,
+  systemId: string,
   active: boolean,
   isEdit: boolean
 ): Promise<void> {
-  const clean = sanitizeAllowedEmailForCloud(rawEmail, label, active, uid);
+  const clean = sanitizeAllowedEmailForCloud(rawEmail, label, systemId, active, uid);
   const path = `allowed_emails/${clean.email}`;
   const ref = doc(db, 'allowed_emails', clean.email);
 
@@ -688,6 +755,7 @@ export async function saveAllowedEmailToCloud(
     if (isEdit) {
       await updateDoc(ref, {
         label: clean.label,
+        systemId: clean.systemId,
         active: clean.active,
         updatedAt: serverTimestamp(),
       });
@@ -714,3 +782,108 @@ export async function deleteAllowedEmailFromCloud(rawEmail: string): Promise<voi
   }
 }
 
+export function subscribeSharedSystems(onChange: (items: SharedSystem[]) => void): () => void {
+  const q = query(
+    collection(db, 'systems'),
+    where('createdByEmail', '==', MASTER_OWNER_EMAIL),
+    limit(100)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => mapDocToSharedSystem(d.data(), d.id))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      onChange(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'systems');
+    }
+  );
+}
+
+export async function getSharedSystemById(systemId: string): Promise<SharedSystem | null> {
+  const cleanId = sanitizeId(systemId, 'sys');
+  const path = `systems/${cleanId}`;
+  try {
+    const snap = await getDoc(doc(db, 'systems', cleanId));
+    if (!snap.exists()) return null;
+    return mapDocToSharedSystem(snap.data(), snap.id);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function createSharedSystemInCloud(uid: string, name: string): Promise<SharedSystem> {
+  const systemId = generateId('sys');
+  const clean = sanitizeSharedSystemForCloud(systemId, name, false, uid);
+  const path = `systems/${clean.id}`;
+  const ref = doc(db, 'systems', clean.id);
+
+  try {
+    await setDoc(ref, {
+      ...clean,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  const starterState = createCleanWorkspaceData();
+  await writeFullWorkspaceCollections({ collection: 'systems', id: clean.id }, starterState, true);
+
+  return {
+    id: clean.id,
+    name: clean.name,
+    isSeedData: clean.isSeedData,
+    createdByUid: clean.createdByUid,
+    createdByEmail: clean.createdByEmail,
+  };
+}
+
+export async function renameSharedSystemInCloud(systemId: string, name: string): Promise<void> {
+  const cleanId = sanitizeId(systemId, 'sys');
+  const cleanName = String(name || '').trim().slice(0, 80);
+  if (!cleanName) throw new Error('Informe um nome para o sistema.');
+  const path = `systems/${cleanId}`;
+  try {
+    await updateDoc(doc(db, 'systems', cleanId), {
+      name: cleanName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSharedSystemInCloud(
+  systemId: string,
+  linkedEmails: AllowedEmail[]
+): Promise<void> {
+  const cleanId = sanitizeId(systemId, 'sys');
+  const target: WorkspaceTarget = { collection: 'systems', id: cleanId };
+
+  // Unlink any allowed_emails referencing this system first
+  if (linkedEmails.length > 0) {
+    const ops = linkedEmails.map((entry) => {
+      const ref = doc(db, 'allowed_emails', entry.email);
+      return (batch: ReturnType<typeof writeBatch>) =>
+        batch.update(ref, {
+          systemId: '',
+          updatedAt: serverTimestamp(),
+        });
+    });
+    await commitBatchOps(ops, OperationType.UPDATE, 'allowed_emails');
+  }
+
+  await deleteAllDocsInSubcollections(target, ['accounts', 'cards', 'categories', 'transactions']);
+
+  const path = workspacePath(target);
+  try {
+    await deleteDoc(workspaceDocRef(target));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

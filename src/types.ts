@@ -13,12 +13,26 @@ export type TabName =
 export type TransactionType = 'expense' | 'income';
 export type TransactionStatus = 'paid' | 'pending';
 
+export interface SharedSystem {
+  id: string;
+  name: string;
+  isSeedData: boolean;
+  createdByUid: string;
+  createdByEmail: string;
+}
+
 export interface AllowedEmail {
   email: string;
   label: string;
+  systemId: string;
   active: boolean;
   addedByUid: string;
   addedByEmail: string;
+}
+
+export interface WorkspaceTarget {
+  collection: 'users' | 'systems';
+  id: string;
 }
 
 export interface Account {

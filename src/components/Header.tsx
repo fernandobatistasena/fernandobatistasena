@@ -12,6 +12,7 @@ interface HeaderProps {
   onNextMonth: () => void;
   onOpenMobileSidebar: () => void;
   onQuickAdd: () => void;
+  activeSystemName?: string | null;
   isDark: boolean;
   onToggleTheme: () => void;
 }
@@ -25,7 +26,7 @@ const TAB_TITLES: Record<TabName, string> = {
   transfers: 'Transferências',
   categories: 'Categorias',
   reports: 'Relatórios',
-  users: 'Controle de Acesso (Gmail)',
+  users: 'Sistemas & Usuários',
   backup: 'Exportar & Backup',
 };
 
@@ -39,6 +40,7 @@ export const Header: React.FC<HeaderProps> = ({
   onNextMonth,
   onOpenMobileSidebar,
   onQuickAdd,
+  activeSystemName,
   isDark,
   onToggleTheme,
 }) => {
@@ -59,7 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-20 h-16 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 min-w-0">
         <button
           id="openSidebarBtn"
           type="button"
@@ -68,9 +70,17 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <i className="fa-solid fa-bars text-lg"></i>
         </button>
-        <h1 id="pageTitle" className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">
-          {TAB_TITLES[currentTab] || 'FSena Finance'}
-        </h1>
+        <div className="min-w-0 flex items-center gap-2.5">
+          <h1 id="pageTitle" className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">
+            {TAB_TITLES[currentTab] || 'FSena Finance'}
+          </h1>
+          {activeSystemName && currentTab !== 'users' && (
+            <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-xs font-semibold shrink-0">
+              <i className="fa-solid fa-layer-group text-[11px]"></i>
+              {activeSystemName}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="flex items-center gap-2 sm:gap-3">
