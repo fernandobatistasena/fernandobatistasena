@@ -43,6 +43,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [periodPreset, setPeriodPreset] = useState('last_6_months');
   const [accountFilter, setAccountFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [userFilter, setUserFilter] = useState('all');
   const [includeTransfers, setIncludeTransfers] = useState(false);
   const [customStartDate, setCustomStartDate] = useState(() => buildClampedISODate(selectedYear, selectedMonth, 1));
   const [customEndDate, setCustomEndDate] = useState(() => buildClampedISODate(selectedYear, selectedMonth, 31));
@@ -103,6 +104,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     if (!tx.date || tx.isInstallmentParent) return false;
     if (tx.date < bounds.start || tx.date > bounds.end) return false;
     if (statusFilter !== 'all' && tx.status !== statusFilter) return false;
+    if (userFilter !== 'all' && tx.createdByProfileId !== userFilter) return false;
     if (accountFilter !== 'all') {
       const [tType, tId] = accountFilter.split(':');
       if (tx.targetType !== tType || tx.targetId !== tId) return false;
@@ -297,7 +299,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         trendChartRef.current = null;
       }
     };
-  }, [appState, periodPreset, accountFilter, statusFilter, customStartDate, customEndDate, selectedMonth, selectedYear, isDark]);
+  }, [appState, periodPreset, accountFilter, statusFilter, userFilter, customStartDate, customEndDate, selectedMonth, selectedYear, isDark]);
 
   const handleExportReportCSV = () => {
     if (dreRows.length === 0) {
@@ -452,7 +454,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </select>
           </div>
 
-          <div className="flex items-end">
+          <div className="flex flex-col justify-end gap-2">
+            {appState.profiles.length > 1 && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  Usuário / Responsável
+                </label>
+                <select
+                  id="reportUserFilter"
+                  value={userFilter}
+                  onChange={(e) => setUserFilter(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="all">Todos os Usuários</option>
+                  {appState.profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <label className="w-full inline-flex items-center justify-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer bg-slate-100 dark:bg-slate-800 px-3 py-2.5 rounded-xl border border-slate-200/70 dark:border-slate-700/70">
               <input
                 type="checkbox"

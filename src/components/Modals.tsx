@@ -9,6 +9,8 @@ import {
   Transaction,
   TransactionStatus,
   TransactionType,
+  UserProfile,
+  UserRole,
 } from '../types';
 import {
   buildClampedISODate,
@@ -16,6 +18,7 @@ import {
   formatDateBR,
   generateId,
   getAccountCurrentBalance,
+  hashProfilePin,
   toISODate,
 } from '../utils/finance';
 import { buildPixEMVPayload, renderQRCodeToCanvas } from '../utils/pix';
@@ -40,6 +43,7 @@ export type TransactionSaveAction =
 interface TransactionModalProps {
   config: TransactionModalConfig;
   appState: AppState;
+  activeProfile: UserProfile | null;
   onClose: () => void;
   onSave: (
     action: TransactionSaveAction,
@@ -52,6 +56,7 @@ interface TransactionModalProps {
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   config,
   appState,
+  activeProfile,
   onClose,
   onSave,
   onShowToast,
@@ -69,6 +74,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [cardInstallmentsCount, setCardInstallmentsCount] = useState(2);
   const [transferFromId, setTransferFromId] = useState('');
   const [transferToId, setTransferToId] = useState('');
+  const [responsibleProfileId, setResponsibleProfileId] = useState('');
 
   useEffect(() => {
     if (!config.isOpen) return;
@@ -91,6 +97,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       return matching[0]?.id || appState.categories[0]?.id || '';
     };
 
+    const defaultResponsibleId =
+      activeProfile?.id || appState.profiles.find((p) => p.active)?.id || appState.profiles[0]?.id || '';
+
     if (config.txId) {
       const tx = appState.transactions.find((t) => t.id === config.txId);
       if (!tx) return;
@@ -109,6 +118,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         setDate(originTx.date);
         setTransferFromId(originTx.targetId);
         setTransferToId(originTx.transferPeerAccountId || defaultTo);
+        setResponsibleProfileId(originTx.createdByProfileId || defaultResponsibleId);
       } else {
         setTxId(tx.id);
         setTxMode(tx.type);
@@ -118,6 +128,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         setCategoryId(tx.categoryId);
         setTargetRaw(`${tx.targetType}:${tx.targetId}`);
         setStatus(tx.status);
+        setResponsibleProfileId(tx.createdByProfileId || defaultResponsibleId);
       }
     } else if (config.isTransferMode) {
       setTxId('');
@@ -127,6 +138,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setDate(toISODate(new Date()));
       setTransferFromId(defaultFrom);
       setTransferToId(defaultTo);
+      setResponsibleProfileId(defaultResponsibleId);
     } else if (config.isPayableMode) {
       setTxId('');
       setTxMode('expense');
@@ -136,6 +148,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setStatus('pending');
       setCategoryId(getDefaultCategory('expense'));
       setTargetRaw(getDefaultTarget('expense'));
+      setResponsibleProfileId(defaultResponsibleId);
     } else if (config.fixedType === 'income') {
       setTxId('');
       setTxMode('income');
@@ -145,6 +158,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setStatus('paid');
       setCategoryId(getDefaultCategory('income'));
       setTargetRaw(getDefaultTarget('income'));
+      setResponsibleProfileId(defaultResponsibleId);
     } else {
       setTxId('');
       setTxMode('expense');
@@ -154,8 +168,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setStatus('paid');
       setCategoryId(getDefaultCategory('expense'));
       setTargetRaw(getDefaultTarget('expense'));
+      setResponsibleProfileId(defaultResponsibleId);
     }
-  }, [config, appState.transactions, appState.accounts, appState.cards, appState.categories]);
+  }, [config, appState.transactions, appState.accounts, appState.cards, appState.categories, appState.profiles, activeProfile]);
 
   if (!config.isOpen) return null;
 
@@ -196,6 +211,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       return;
     }
 
+    const selectedResponsible = appState.profiles.find((p) => p.id === responsibleProfileId) || activeProfile || null;
+    const responsibleId = selectedResponsible?.id || '';
+    const responsibleName = selectedResponsible?.name || '';
+
     if (txMode === 'transfer') {
       if (!transferFromId || !transferToId) {
         onShowToast('Selecione as contas de origem e destino.', 'error');
@@ -216,6 +235,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         const updatedLegs = appState.transactions
           .filter((t) => existingOrigin?.transferGroupId && t.transferGroupId === existingOrigin.transferGroupId)
           .map((t) => {
+            const nextAuthorId = responsibleId || t.createdByProfileId || '';
+            const nextAuthorName = responsibleName || t.createdByName || '';
             if (t.transferRole === 'origin') {
               return {
                 ...t,
@@ -224,6 +245,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 date,
                 targetId: transferFromId,
                 transferPeerAccountId: transferToId,
+                createdByProfileId: nextAuthorId,
+                createdByName: nextAuthorName,
               };
             }
             return {
@@ -233,6 +256,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               date,
               targetId: transferToId,
               transferPeerAccountId: transferFromId,
+              createdByProfileId: nextAuthorId,
+              createdByName: nextAuthorName,
             };
           });
         onSave({ kind: 'update-transfer', items: updatedLegs }, date, 'Transferência atualizada com sucesso!');
@@ -254,6 +279,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         transferGroupId,
         transferRole: 'origin',
         transferPeerAccountId: transferToId,
+        createdByProfileId: responsibleId,
+        createdByName: responsibleName,
       };
       const destTx: Transaction = {
         id: generateId('tx'),
@@ -269,6 +296,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         transferGroupId,
         transferRole: 'destination',
         transferPeerAccountId: transferFromId,
+        createdByProfileId: responsibleId,
+        createdByName: responsibleName,
       };
       onSave(
         { kind: 'create', items: [originTx, destTx] },
@@ -298,6 +327,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         targetType,
         targetId,
         status,
+        createdByProfileId: responsibleId || existingTx.createdByProfileId || '',
+        createdByName: responsibleName || existingTx.createdByName || '',
       };
       onSave({ kind: 'update', item: updatedTx }, date, 'Lançamento atualizado com sucesso!');
       return;
@@ -323,6 +354,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           recurrenceTag: `Compra parcelada em ${count}x`,
           installmentGroupId: groupId,
           isInstallmentParent: true,
+          createdByProfileId: responsibleId,
+          createdByName: responsibleName,
         },
       ];
 
@@ -347,6 +380,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           recurrenceTag: `Parcela ${i + 1}/${count} • Fatura`,
           installmentGroupId: groupId,
           isInstallmentChild: true,
+          createdByProfileId: responsibleId,
+          createdByName: responsibleName,
         });
       }
 
@@ -375,6 +410,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         targetId,
         status: i === 0 ? status : 'pending',
         recurrenceTag: installmentsCount > 1 ? `Parcela ${i + 1}/${installmentsCount}` : null,
+        createdByProfileId: responsibleId,
+        createdByName: responsibleName,
       });
     }
 
@@ -637,6 +674,27 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   onChange={(e) => setInstallments(parseInt(e.target.value, 10) || 1)}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
+              </div>
+            )}
+
+            {appState.profiles.length > 0 && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  <i className="fa-solid fa-user-tag text-indigo-500 mr-1"></i> Responsável pelo Lançamento
+                </label>
+                <select
+                  value={responsibleProfileId}
+                  onChange={(e) => setResponsibleProfileId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  {appState.profiles.map((prof) => (
+                    <option key={prof.id} value={prof.id}>
+                      {prof.name}
+                      {prof.role === 'admin' ? ' (Admin)' : ''}
+                      {!prof.active ? ' [Inativo]' : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
           </div>
@@ -1390,6 +1448,247 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
               className="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white"
             >
               Salvar Categoria
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+/* ===================================================================== */
+/* 5B. MODAL DE PERFIL DE USUÁRIO (CONTROLE DE USUÁRIOS)                 */
+/* ===================================================================== */
+const PROFILE_COLOR_PRESETS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#f43f5e'];
+
+interface UserProfileModalProps {
+  isOpen: boolean;
+  editingProfile: UserProfile | null;
+  isLastActiveAdmin: boolean;
+  onClose: () => void;
+  onSave: (profile: UserProfile, isEdit: boolean) => Promise<void> | void;
+  onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}
+
+export const UserProfileModal: React.FC<UserProfileModalProps> = ({
+  isOpen,
+  editingProfile,
+  isLastActiveAdmin,
+  onClose,
+  onSave,
+  onShowToast,
+}) => {
+  const [name, setName] = useState('');
+  const [role, setRole] = useState<UserRole>('member');
+  const [avatarColor, setAvatarColor] = useState('#0ea5e9');
+  const [newPin, setNewPin] = useState('');
+  const [clearExistingPin, setClearExistingPin] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setNewPin('');
+    setClearExistingPin(false);
+    setIsSaving(false);
+
+    if (editingProfile) {
+      setName(editingProfile.name);
+      setRole(editingProfile.role);
+      setAvatarColor(editingProfile.avatarColor || '#4f46e5');
+    } else {
+      setName('');
+      setRole('member');
+      setAvatarColor('#0ea5e9');
+    }
+  }, [isOpen, editingProfile]);
+
+  if (!isOpen) return null;
+
+  const hasExistingPin = !!editingProfile?.pinHash;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = name.trim();
+    if (!cleanName) {
+      onShowToast('Informe o nome do usuário.', 'error');
+      return;
+    }
+
+    const trimmedPin = newPin.trim();
+    if (trimmedPin && !/^\d{4}$/.test(trimmedPin)) {
+      onShowToast('O PIN deve conter exatamente 4 dígitos numéricos.', 'error');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      let nextPinHash = editingProfile?.pinHash || '';
+      if (trimmedPin) {
+        nextPinHash = await hashProfilePin(trimmedPin);
+      } else if (clearExistingPin) {
+        nextPinHash = '';
+      }
+
+      await onSave(
+        {
+          id: editingProfile ? editingProfile.id : generateId('prof'),
+          name: cleanName,
+          role: isLastActiveAdmin ? 'admin' : role,
+          avatarColor,
+          pinHash: nextPinHash,
+          active: editingProfile ? editingProfile.active : true,
+        },
+        !!editingProfile
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div
+      id="userProfileModal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto"
+    >
+      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-auto">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+            <i className="fa-solid fa-user-gear text-indigo-500"></i>
+            {editingProfile ? 'Editar Usuário' : 'Novo Usuário do Sistema'}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <i className="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Nome do Usuário *
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={VALIDATION_LIMITS.PROFILE_NAME_MAX}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ex: Fernando, Maria, Sócio..."
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Nível de Permissão *
+            </label>
+            <select
+              value={role}
+              disabled={isLastActiveAdmin}
+              onChange={(e) => setRole(e.target.value as UserRole)}
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60"
+            >
+              <option value="member">Usuário Padrão (Lançamentos e Relatórios)</option>
+              <option value="admin">Administrador (Acesso Completo + Gerenciar Usuários)</option>
+            </select>
+            {isLastActiveAdmin && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                Este é o único administrador ativo e não pode ser rebaixado.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+              Cor de Identificação
+            </label>
+            <div className="flex items-center gap-2 flex-wrap">
+              {PROFILE_COLOR_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setAvatarColor(preset)}
+                  className={`w-7 h-7 rounded-full border-2 transition-transform cursor-pointer ${
+                    avatarColor.toLowerCase() === preset.toLowerCase()
+                      ? 'border-slate-900 dark:border-white scale-110'
+                      : 'border-transparent hover:scale-105'
+                  }`}
+                  style={{ backgroundColor: preset }}
+                  aria-label={`Cor ${preset}`}
+                />
+              ))}
+              <input
+                type="color"
+                value={avatarColor}
+                onChange={(e) => setAvatarColor(e.target.value)}
+                className="w-8 h-8 p-0.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <i className="fa-solid fa-lock text-amber-500"></i> PIN de Acesso (4 dígitos, opcional)
+              </label>
+              {hasExistingPin && !clearExistingPin && !newPin && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                  PIN Configurado
+                </span>
+              )}
+            </div>
+
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={newPin}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                setNewPin(digits);
+                if (digits) setClearExistingPin(false);
+              }}
+              placeholder={
+                hasExistingPin && !clearExistingPin
+                  ? 'Digite 4 dígitos para alterar o PIN atual'
+                  : 'Opcional: ex. 1234'
+              }
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+
+            {hasExistingPin && (
+              <label className="inline-flex items-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={clearExistingPin}
+                  onChange={(e) => {
+                    setClearExistingPin(e.target.checked);
+                    if (e.target.checked) setNewPin('');
+                  }}
+                  className="rounded text-rose-600 focus:ring-rose-500"
+                />
+                <span>Remover PIN de proteção deste usuário</span>
+              </label>
+            )}
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white"
+            >
+              {isSaving ? 'Salvando...' : 'Salvar Usuário'}
             </button>
           </div>
         </form>

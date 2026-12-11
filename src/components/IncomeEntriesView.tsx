@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import { AppState } from '../types';
-import { formatBRL, formatDateBR, getTargetName, getTransactionsForMonth } from '../utils/finance';
+import {
+  formatBRL,
+  formatDateBR,
+  getTargetName,
+  getTransactionsForMonth,
+  resolveTransactionAuthor,
+} from '../utils/finance';
 
 interface IncomeEntriesViewProps {
   appState: AppState;
@@ -26,6 +32,7 @@ export const IncomeEntriesView: React.FC<IncomeEntriesViewProps> = ({
   const [category, setCategory] = useState('all');
   const [account, setAccount] = useState('all');
   const [status, setStatus] = useState('all');
+  const [userFilter, setUserFilter] = useState('all');
 
   const baseList = allPeriods
     ? [...appState.transactions]
@@ -38,6 +45,7 @@ export const IncomeEntriesView: React.FC<IncomeEntriesViewProps> = ({
       if (search.trim() && !tx.description.toLowerCase().includes(search.trim().toLowerCase())) return false;
       if (category !== 'all' && tx.categoryId !== category) return false;
       if (status !== 'all' && tx.status !== status) return false;
+      if (userFilter !== 'all' && tx.createdByProfileId !== userFilter) return false;
       if (account !== 'all') {
         const [tType, tId] = account.split(':');
         if (tx.targetType !== tType || tx.targetId !== tId) return false;
@@ -54,6 +62,7 @@ export const IncomeEntriesView: React.FC<IncomeEntriesViewProps> = ({
     setCategory('all');
     setAccount('all');
     setStatus('all');
+    setUserFilter('all');
   };
 
   return (
@@ -130,18 +139,35 @@ export const IncomeEntriesView: React.FC<IncomeEntriesViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">Status:</span>
-            <select
-              id="incomeFilterStatus"
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-              className="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none"
-            >
-              <option value="all">Todos</option>
-              <option value="paid">Recebido</option>
-              <option value="pending">Pendente</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500">Status:</span>
+              <select
+                id="incomeFilterStatus"
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                className="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none"
+              >
+                <option value="all">Todos</option>
+                <option value="paid">Recebido</option>
+                <option value="pending">Pendente</option>
+              </select>
+            </div>
+            {appState.profiles.length > 1 && (
+              <select
+                aria-label="Filtrar por usuário"
+                value={userFilter}
+                onChange={(e) => setUserFilter(e.target.value)}
+                className="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                <option value="all">Todos os Usuários</option>
+                {appState.profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Usuário: {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div id="incomeFilteredSummaryBadge" className="text-xs font-semibold text-slate-600 dark:text-slate-300">
             {list.length} entrada(s) •{' '}
@@ -171,6 +197,7 @@ export const IncomeEntriesView: React.FC<IncomeEntriesViewProps> = ({
                   icon: 'fa-tag',
                   color: '#10b981',
                 };
+                const author = resolveTransactionAuthor(tx, appState.profiles);
                 return (
                   <tr key={tx.id} className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors">
                     <td className="py-3.5 px-4 whitespace-nowrap text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -178,12 +205,23 @@ export const IncomeEntriesView: React.FC<IncomeEntriesViewProps> = ({
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-slate-900 dark:text-white">{tx.description}</div>
-                      {tx.recurrenceTag && (
-                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                          <i className="fa-solid fa-repeat mr-1"></i>
-                          {tx.recurrenceTag}
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                        {tx.recurrenceTag && (
+                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                            <i className="fa-solid fa-repeat mr-1"></i>
+                            {tx.recurrenceTag}
+                          </span>
+                        )}
+                        {author && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: author.color }}
+                            ></span>
+                            {author.name}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span

@@ -23,8 +23,10 @@ import {
   TabName,
   ToastItem,
   Transaction,
+  UserProfile,
 } from './types';
 import {
+  ACTIVE_PROFILE_KEY_PREFIX,
   formatBRL,
   generateId,
   getTargetName,
@@ -40,17 +42,20 @@ import {
   deleteCardFromCloud,
   deleteCategoryFromCloud,
   deleteTransactionsInCloud,
+  deleteUserProfileFromCloud,
   initializeUserWorkspaceIfNeeded,
   patchTransactionStatusInCloud,
   replaceWorkspaceInCloud,
   saveAccountToCloud,
   saveCardToCloud,
   saveCategoryToCloud,
+  saveUserProfileToCloud,
   subscribeUserFinanceData,
   updateTransactionInCloud,
   updateTransferPairInCloud,
 } from './services/firestoreSync';
 import { AuthScreen } from './components/AuthScreen';
+import { ProfileSelectorScreen } from './components/ProfileSelectorScreen';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { DashboardView } from './components/DashboardView';
@@ -61,6 +66,7 @@ import { AccountsCardsView } from './components/AccountsCardsView';
 import { TransfersView } from './components/TransfersView';
 import { CategoriesView } from './components/CategoriesView';
 import { ReportsView } from './components/ReportsView';
+import { UsersView } from './components/UsersView';
 import { BackupView } from './components/BackupView';
 import {
   AccountModal,
@@ -73,10 +79,12 @@ import {
   TransactionModal,
   TransactionModalConfig,
   TransactionSaveAction,
+  UserProfileModal,
 } from './components/Modals';
 
 const EMPTY_APP_STATE: AppState = {
   isSeedData: false,
+  profiles: [],
   accounts: [],
   cards: [],
   categories: [],
@@ -105,6 +113,8 @@ export default function App() {
   const [, setFatalError] = useState<Error | null>(null);
 
   const [appState, setAppState] = useState<AppState>(EMPTY_APP_STATE);
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
+  const [isSwitchingProfile, setIsSwitchingProfile] = useState<boolean>(false);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
@@ -127,6 +137,10 @@ export default function App() {
   const [categoryModalState, setCategoryModalState] = useState<{ isOpen: boolean; category: Category | null }>({
     isOpen: false,
     category: null,
+  });
+  const [profileModalState, setProfileModalState] = useState<{ isOpen: boolean; profile: UserProfile | null }>({
+    isOpen: false,
+    profile: null,
   });
 
   const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -215,6 +229,8 @@ export default function App() {
         setShowOpenInNewTabHint(false);
       } else {
         setCloudReady(false);
+        setActiveProfileId(null);
+        setIsSwitchingProfile(false);
         setAppState(EMPTY_APP_STATE);
       }
     });
@@ -234,7 +250,11 @@ export default function App() {
     const setupCloudWorkspace = async () => {
       try {
         const localFallback = loadInitialState();
-        const migratedLocal = await initializeUserWorkspaceIfNeeded(currentUser.uid, localFallback);
+        const migratedLocal = await initializeUserWorkspaceIfNeeded(
+          currentUser.uid,
+          localFallback,
+          currentUser.displayName
+        );
 
         if (cancelled) return;
 
@@ -251,13 +271,22 @@ export default function App() {
         }
 
         let loadedUser = false;
+        let loadedProfiles = false;
         let loadedAcc = false;
         let loadedCards = false;
         let loadedCats = false;
         let loadedTxs = false;
 
         const checkReady = () => {
-          if (!cancelled && loadedUser && loadedAcc && loadedCards && loadedCats && loadedTxs) {
+          if (
+            !cancelled &&
+            loadedUser &&
+            loadedProfiles &&
+            loadedAcc &&
+            loadedCards &&
+            loadedCats &&
+            loadedTxs
+          ) {
             setCloudReady(true);
           }
         };
@@ -266,6 +295,11 @@ export default function App() {
           onWorkspaceFlags: (isSeedData) => {
             loadedUser = true;
             setAppState((prev) => ({ ...prev, isSeedData }));
+            checkReady();
+          },
+          onProfiles: (profiles) => {
+            loadedProfiles = true;
+            setAppState((prev) => ({ ...prev, profiles }));
             checkReady();
           },
           onAccounts: (accounts) => {
@@ -305,6 +339,47 @@ export default function App() {
       }
     };
   }, [authReady, currentUser, showToast, surfaceFatalError]);
+
+  // Resolve active in-app user profile once profiles load from Firestore
+  useEffect(() => {
+    if (!cloudReady || !currentUser || appState.profiles.length === 0) return;
+
+    const activeProfs = appState.profiles.filter((p) => p.active);
+
+    if (activeProfileId) {
+      const stillValid = activeProfs.find((p) => p.id === activeProfileId);
+      if (!stillValid) {
+        setActiveProfileId(null);
+        try {
+          localStorage.removeItem(`${ACTIVE_PROFILE_KEY_PREFIX}${currentUser.uid}`);
+        } catch {
+          // ignore storage errors
+        }
+        showToast('O usuário selecionado foi desativado ou removido.', 'info');
+      }
+      return;
+    }
+
+    if (activeProfs.length === 0) {
+      const fallbackAdmin = appState.profiles.find((p) => p.role === 'admin') || appState.profiles[0];
+      if (fallbackAdmin) setActiveProfileId(fallbackAdmin.id);
+      return;
+    }
+
+    try {
+      const rememberedId = localStorage.getItem(`${ACTIVE_PROFILE_KEY_PREFIX}${currentUser.uid}`);
+      if (rememberedId && activeProfs.some((p) => p.id === rememberedId)) {
+        setActiveProfileId(rememberedId);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    if (activeProfs.length === 1 && !activeProfs[0].pinHash) {
+      setActiveProfileId(activeProfs[0].id);
+    }
+  }, [cloudReady, currentUser, appState.profiles, activeProfileId, showToast]);
 
   const handleGoogleSignIn = async () => {
     setIsSigningIn(true);
@@ -362,9 +437,101 @@ export default function App() {
     }
   };
 
+  const activeProfile =
+    appState.profiles.find((p) => p.id === activeProfileId && p.active) ||
+    (appState.profiles.every((p) => !p.active) ? appState.profiles[0] || null : null);
+  const isAdmin = activeProfile?.role === 'admin';
+
+  // Profile management actions
+  const handleSelectProfile = (profile: UserProfile, rememberDevice: boolean) => {
+    if (!currentUser) return;
+    try {
+      const storageKey = `${ACTIVE_PROFILE_KEY_PREFIX}${currentUser.uid}`;
+      if (rememberDevice) {
+        localStorage.setItem(storageKey, profile.id);
+      } else {
+        localStorage.removeItem(storageKey);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setActiveProfileId(profile.id);
+    setIsSwitchingProfile(false);
+    showToast(`Conectado como ${profile.name}`, 'info');
+  };
+
+  const handleSaveProfile = async (profile: UserProfile, isEdit: boolean) => {
+    if (!currentUser || !isAdmin) {
+      showToast('Apenas o Administrador pode gerenciar usuários.', 'error');
+      return;
+    }
+    try {
+      await saveUserProfileToCloud(currentUser.uid, profile, isEdit);
+      setProfileModalState({ isOpen: false, profile: null });
+      showToast(isEdit ? 'Usuário atualizado com sucesso!' : `Usuário "${profile.name}" adicionado!`);
+    } catch (err) {
+      surfaceFatalError(err);
+    }
+  };
+
+  const handleToggleProfileActive = async (profile: UserProfile) => {
+    if (!currentUser || !isAdmin) {
+      showToast('Apenas o Administrador pode alterar o status de usuários.', 'error');
+      return;
+    }
+    if (profile.id === activeProfile?.id && profile.active) {
+      showToast('Troque para outro usuário antes de desativar o perfil em uso.', 'info');
+      return;
+    }
+    const activeAdmins = appState.profiles.filter((p) => p.role === 'admin' && p.active);
+    if (profile.role === 'admin' && profile.active && activeAdmins.length <= 1) {
+      showToast('É necessário manter pelo menos um administrador ativo.', 'error');
+      return;
+    }
+    try {
+      await saveUserProfileToCloud(currentUser.uid, { ...profile, active: !profile.active }, true);
+      showToast(profile.active ? `${profile.name} foi desativado.` : `${profile.name} foi reativado.`, 'info');
+    } catch (err) {
+      surfaceFatalError(err);
+    }
+  };
+
+  const handleDeleteProfile = async (profile: UserProfile) => {
+    if (!currentUser || !isAdmin) {
+      showToast('Apenas o Administrador pode excluir usuários.', 'error');
+      return;
+    }
+    if (profile.id === activeProfile?.id) {
+      showToast('Você não pode excluir o usuário conectado no momento.', 'error');
+      return;
+    }
+    const totalAdmins = appState.profiles.filter((p) => p.role === 'admin');
+    if (profile.role === 'admin' && totalAdmins.length <= 1) {
+      showToast('Não é possível excluir o único administrador do sistema.', 'error');
+      return;
+    }
+
+    const ok = await showConfirm(
+      'Excluir Usuário',
+      `Deseja remover "${profile.name}" do controle de usuários? Os lançamentos já registrados em seu nome serão mantidos no histórico.`
+    );
+    if (!ok) return;
+
+    try {
+      await deleteUserProfileFromCloud(currentUser.uid, profile.id);
+      showToast(`Usuário "${profile.name}" removido.`);
+    } catch (err) {
+      surfaceFatalError(err);
+    }
+  };
+
   // Seed actions
   const handleClearSeed = async () => {
     if (!currentUser) return;
+    if (!isAdmin) {
+      showToast('Apenas administradores podem limpar os dados de exemplo.', 'error');
+      return;
+    }
     const ok = await showConfirm(
       'Limpar Dados de Exemplo',
       'Isso apagará todas as transações, contas e cartões fictícios para você começar do zero (mantendo apenas as categorias padrão). Continuar?'
@@ -387,7 +554,7 @@ export default function App() {
   };
 
   const handleRestoreSeed = async () => {
-    if (!currentUser) return;
+    if (!currentUser || !isAdmin) return;
     const seeded = createSeedData();
     try {
       await replaceWorkspaceInCloud(currentUser.uid, seeded, true);
@@ -450,6 +617,10 @@ export default function App() {
 
   const handleDeleteAllOpenPayables = async () => {
     if (!currentUser) return;
+    if (!isAdmin) {
+      showToast('Apenas administradores podem excluir contas em aberto em massa.', 'error');
+      return;
+    }
     const openPayables = appState.transactions.filter(
       (tx) => tx.type === 'expense' && !tx.isTransfer && tx.status === 'pending'
     );
@@ -634,6 +805,10 @@ export default function App() {
 
   const handleRestoreBackupState = async (newState: AppState) => {
     if (!currentUser) return;
+    if (!isAdmin) {
+      showToast('Apenas administradores podem restaurar backups completos.', 'error');
+      return;
+    }
     try {
       await replaceWorkspaceInCloud(currentUser.uid, newState, false);
     } catch (err) {
@@ -676,10 +851,38 @@ export default function App() {
     );
   }
 
+  if (isSwitchingProfile || !activeProfile) {
+    return (
+      <>
+        <ProfileSelectorScreen
+          profiles={appState.profiles}
+          userEmail={currentUser.email}
+          userDisplayName={currentUser.displayName}
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((d) => !d)}
+          onSelectProfile={handleSelectProfile}
+          onLogoutGoogle={handleLogout}
+          canCancelSwitch={isSwitchingProfile && !!activeProfile}
+          onCancelSwitch={() => setIsSwitchingProfile(false)}
+        />
+        <ConfirmModal confirmState={confirmState} onResult={handleConfirmResult} />
+        <ToastContainer toasts={toasts} />
+      </>
+    );
+  }
+
   const pendingPayablesCount = appState.transactions.filter(
     (tx) => tx.type === 'expense' && !tx.isTransfer && tx.status === 'pending'
   ).length;
+  const activeProfilesCount = appState.profiles.filter((p) => p.active).length;
   const isEmptyData = appState.transactions.length === 0 && appState.accounts.length === 0;
+
+  const editingProfileObj = profileModalState.profile;
+  const isEditingLastActiveAdmin =
+    !!editingProfileObj &&
+    editingProfileObj.role === 'admin' &&
+    editingProfileObj.active &&
+    appState.profiles.filter((p) => p.role === 'admin' && p.active).length <= 1;
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row">
@@ -689,6 +892,10 @@ export default function App() {
         isOpenMobile={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         pendingPayablesCount={pendingPayablesCount}
+        activeProfilesCount={activeProfilesCount}
+        activeProfile={activeProfile}
+        onSwitchProfile={() => setIsSwitchingProfile(true)}
+        isAdmin={isAdmin}
         isSeedData={appState.isSeedData}
         isEmptyData={isEmptyData}
         onClearSeed={handleClearSeed}
@@ -724,6 +931,8 @@ export default function App() {
               });
             }
           }}
+          activeProfile={activeProfile}
+          onSwitchProfile={() => setIsSwitchingProfile(true)}
           isDark={isDark}
           onToggleTheme={() => setIsDark((d) => !d)}
         />
@@ -768,6 +977,7 @@ export default function App() {
               appState={appState}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
+              isAdmin={isAdmin}
               onAddPayable={() => setTxModalConfig({ isOpen: true, txId: null, isPayableMode: true })}
               onDeleteAllOpen={handleDeleteAllOpenPayables}
               onOpenPayBill={handleOpenPayBill}
@@ -843,11 +1053,33 @@ export default function App() {
             />
           )}
 
+          {currentTab === 'users' && (
+            <UsersView
+              appState={appState}
+              activeProfile={activeProfile}
+              selectedMonth={selectedMonth}
+              selectedYear={selectedYear}
+              isAdmin={isAdmin}
+              onAddProfile={() => setProfileModalState({ isOpen: true, profile: null })}
+              onEditProfile={(profile) => setProfileModalState({ isOpen: true, profile })}
+              onToggleProfileActive={handleToggleProfileActive}
+              onDeleteProfile={handleDeleteProfile}
+              onSwitchToProfile={(profile) => {
+                if (profile.pinHash) {
+                  setIsSwitchingProfile(true);
+                } else {
+                  handleSelectProfile(profile, true);
+                }
+              }}
+            />
+          )}
+
           {currentTab === 'backup' && (
             <BackupView
               appState={appState}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
+              isAdmin={isAdmin}
               onRestoreState={handleRestoreBackupState}
               onShowToast={showToast}
             />
@@ -859,6 +1091,7 @@ export default function App() {
       <TransactionModal
         config={txModalConfig}
         appState={appState}
+        activeProfile={activeProfile}
         onClose={() => setTxModalConfig({ isOpen: false, txId: null })}
         onSave={handleSaveTransactions}
         onShowToast={showToast}
@@ -898,6 +1131,15 @@ export default function App() {
         editingCategory={categoryModalState.category}
         onClose={() => setCategoryModalState({ isOpen: false, category: null })}
         onSave={handleSaveCategory}
+      />
+
+      <UserProfileModal
+        isOpen={profileModalState.isOpen}
+        editingProfile={profileModalState.profile}
+        isLastActiveAdmin={isEditingLastActiveAdmin}
+        onClose={() => setProfileModalState({ isOpen: false, profile: null })}
+        onSave={handleSaveProfile}
+        onShowToast={showToast}
       />
 
       <ConfirmModal confirmState={confirmState} onResult={handleConfirmResult} />

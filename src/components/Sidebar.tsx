@@ -1,5 +1,5 @@
 import React from 'react';
-import { TabName } from '../types';
+import { TabName, UserProfile } from '../types';
 
 interface SidebarProps {
   currentTab: TabName;
@@ -7,6 +7,10 @@ interface SidebarProps {
   isOpenMobile: boolean;
   onCloseMobile: () => void;
   pendingPayablesCount: number;
+  activeProfilesCount: number;
+  activeProfile: UserProfile | null;
+  onSwitchProfile: () => void;
+  isAdmin: boolean;
   isSeedData: boolean;
   isEmptyData: boolean;
   onClearSeed: () => void;
@@ -17,12 +21,23 @@ interface SidebarProps {
   onLogout: () => void;
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   onSelectTab,
   isOpenMobile,
   onCloseMobile,
   pendingPayablesCount,
+  activeProfilesCount,
+  activeProfile,
+  onSwitchProfile,
+  isAdmin,
   isSeedData,
   isEmptyData,
   onClearSeed,
@@ -120,6 +135,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <i className="fa-solid fa-chart-column w-5 text-center"></i>
               <span>Relatórios</span>
             </button>
+            <button type="button" onClick={() => onSelectTab('users')} className={navBtnClass('users', true)}>
+              <span className="flex items-center gap-3">
+                <i className="fa-solid fa-users w-5 text-center"></i>
+                <span>Usuários</span>
+              </span>
+              {activeProfilesCount > 0 && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                  {activeProfilesCount}
+                </span>
+              )}
+            </button>
             <button type="button" onClick={() => onSelectTab('backup')} className={navBtnClass('backup')}>
               <i className="fa-solid fa-file-export w-5 text-center"></i>
               <span>Exportar & Backup</span>
@@ -129,7 +155,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Rodapé Sidebar */}
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-          {isSeedData && (
+          {isSeedData && isAdmin && (
             <div
               id="seedBanner"
               className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/50 text-xs"
@@ -151,7 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          {!isSeedData && isEmptyData && (
+          {!isSeedData && isEmptyData && isAdmin && (
             <div id="restoreSeedBanner" className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/70 text-xs">
               <p className="text-slate-600 dark:text-slate-400 mb-2">Deseja popular novamente com dados fictícios?</p>
               <button
@@ -161,6 +187,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="w-full py-1.5 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium transition-colors"
               >
                 Carregar Dados de Exemplo
+              </button>
+            </div>
+          )}
+
+          {activeProfile && (
+            <div className="p-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/50 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  className="w-7 h-7 rounded-lg text-white flex items-center justify-center text-[11px] font-extrabold shrink-0"
+                  style={{ backgroundColor: activeProfile.avatarColor || '#4f46e5' }}
+                >
+                  {getInitials(activeProfile.name)}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
+                    {activeProfile.name}
+                  </p>
+                  <p className="text-[10px] text-indigo-700 dark:text-indigo-300 font-medium truncate">
+                    {activeProfile.role === 'admin' ? 'Administrador' : 'Usuário'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onSwitchProfile}
+                title="Trocar usuário ativo"
+                className="px-2 py-1 rounded-lg text-[10px] font-bold text-indigo-700 dark:text-indigo-300 bg-white/80 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-800 border border-indigo-200/70 dark:border-indigo-700/60 transition-colors shrink-0"
+              >
+                Trocar
               </button>
             </div>
           )}

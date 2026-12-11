@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AppState, Transaction } from '../types';
-import { formatBRL, formatDateBR, getTransactionsForMonth } from '../utils/finance';
+import { formatBRL, formatDateBR, getTransactionsForMonth, resolveTransactionAuthor } from '../utils/finance';
 
 interface TransfersViewProps {
   appState: AppState;
@@ -23,6 +23,7 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
   const [search, setSearch] = useState('');
   const [fromFilter, setFromFilter] = useState('all');
   const [toFilter, setToFilter] = useState('all');
+  const [userFilter, setUserFilter] = useState('all');
 
   const baseList = allPeriods
     ? [...appState.transactions]
@@ -46,6 +47,7 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
 
     if (fromFilter !== 'all' && fromId !== fromFilter) return;
     if (toFilter !== 'all' && toId !== toFilter) return;
+    if (userFilter !== 'all' && tx.createdByProfileId !== userFilter) return;
 
     if (searchLower) {
       const fromName = (appState.accounts.find((a) => a.id === fromId)?.name || '').toLowerCase();
@@ -76,6 +78,7 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
     setSearch('');
     setFromFilter('all');
     setToFilter('all');
+    setUserFilter('all');
   };
 
   return (
@@ -194,6 +197,25 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
             ))}
           </select>
         </div>
+
+        {appState.profiles.length > 1 && (
+          <div className="flex items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-xs text-slate-500">Responsável:</span>
+            <select
+              aria-label="Filtrar transferências por usuário"
+              value={userFilter}
+              onChange={(e) => setUserFilter(e.target.value)}
+              className="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            >
+              <option value="all">Todos os Usuários</option>
+              {appState.profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Tabela de Transferências */}
@@ -214,6 +236,7 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
               {list.map((tx) => {
                 const fromAcc = appState.accounts.find((a) => a.id === tx.targetId);
                 const toAcc = appState.accounts.find((a) => a.id === tx.transferPeerAccountId);
+                const author = resolveTransactionAuthor(tx, appState.profiles);
 
                 return (
                   <tr key={tx.id} className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors">
@@ -245,6 +268,15 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-slate-900 dark:text-white">{tx.description}</div>
+                      {author && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: author.color }}
+                          ></span>
+                          {author.name}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap text-right font-bold text-sky-600 dark:text-sky-400">
                       ⇄ {formatBRL(tx.amount)}

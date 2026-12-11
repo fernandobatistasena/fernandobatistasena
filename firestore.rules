@@ -111,6 +111,23 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserProfile(data, userId, profileId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'role', 'avatarColor', 'pinHash', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'role', 'avatarColor', 'pinHash', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == profileId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.role in ['admin', 'member']
+        && isValidColor(data.avatarColor)
+        && data.pinHash is string && data.pinHash.size() <= 64 && data.pinHash.matches('^(|[a-f0-9]{64})$')
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidTransaction(data, userId, txId) {
       return data.keys().hasAll([
           'id', 'ownerId', 'type', 'description', 'amount', 'date', 'categoryId',
@@ -122,7 +139,8 @@ service cloud.firestore {
           'id', 'ownerId', 'type', 'description', 'amount', 'date', 'categoryId',
           'targetType', 'targetId', 'status', 'recurrenceTag', 'installmentGroupId',
           'isInstallmentParent', 'isInstallmentChild', 'isTransfer', 'transferGroupId',
-          'transferRole', 'transferPeerAccountId', 'createdAt', 'updatedAt'
+          'transferRole', 'transferPeerAccountId', 'createdByProfileId', 'createdByName',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.id == txId
@@ -145,6 +163,8 @@ service cloud.firestore {
         && isValidOptionalId(data.transferGroupId)
         && data.transferRole in ['', 'origin', 'destination']
         && isValidOptionalId(data.transferPeerAccountId)
+        && (!('createdByProfileId' in data) || isValidOptionalId(data.createdByProfileId))
+        && (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 60))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -165,6 +185,29 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['isSeedData', 'updatedAt']);
       allow delete: if false;
+
+      match /profiles/{profileId} {
+        allow get: if isValidId(userId) && isValidId(profileId) && isOwner(userId) && hasValidWorkspaceParent(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(profileId)
+          && isOwner(userId)
+          && isValidUserProfile(incoming(), userId, profileId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidWorkspaceParent(userId);
+        allow update: if isValidId(userId)
+          && isValidId(profileId)
+          && isOwner(userId)
+          && isValidUserProfile(incoming(), userId, profileId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'avatarColor', 'pinHash', 'active', 'updatedAt'])
+          && hasValidWorkspaceParent(userId);
+        allow delete: if isValidId(userId) && isValidId(profileId) && isOwner(userId) && hasValidWorkspaceParent(userId);
+      }
 
       match /accounts/{accountId} {
         allow get: if isValidId(userId) && isValidId(accountId) && isOwner(userId) && hasValidWorkspaceParent(userId);
@@ -255,9 +298,9 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && hasValidWorkspaceParent(userId)
           && (
-            (!existing().isTransfer && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'description', 'amount', 'date', 'categoryId', 'targetType', 'targetId', 'status', 'updatedAt'])) ||
+            (!existing().isTransfer && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'description', 'amount', 'date', 'categoryId', 'targetType', 'targetId', 'status', 'createdByProfileId', 'createdByName', 'updatedAt'])) ||
             (!existing().isTransfer && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'targetType', 'targetId', 'date', 'updatedAt'])) ||
-            (existing().isTransfer && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'amount', 'date', 'targetId', 'transferPeerAccountId', 'updatedAt']))
+            (existing().isTransfer && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'amount', 'date', 'targetId', 'transferPeerAccountId', 'createdByProfileId', 'createdByName', 'updatedAt']))
           );
         allow delete: if isValidId(userId) && isValidId(txId) && isOwner(userId) && hasValidWorkspaceParent(userId);
       }

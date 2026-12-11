@@ -1,5 +1,5 @@
 import React from 'react';
-import { TabName } from '../types';
+import { TabName, UserProfile } from '../types';
 import { MONTH_NAMES_SHORT } from '../utils/finance';
 
 interface HeaderProps {
@@ -12,6 +12,8 @@ interface HeaderProps {
   onNextMonth: () => void;
   onOpenMobileSidebar: () => void;
   onQuickAdd: () => void;
+  activeProfile: UserProfile | null;
+  onSwitchProfile: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
 }
@@ -25,8 +27,16 @@ const TAB_TITLES: Record<TabName, string> = {
   transfers: 'Transferências',
   categories: 'Categorias',
   reports: 'Relatórios',
+  users: 'Controle de Usuários',
   backup: 'Exportar & Backup',
 };
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export const Header: React.FC<HeaderProps> = ({
   currentTab,
@@ -38,6 +48,8 @@ export const Header: React.FC<HeaderProps> = ({
   onNextMonth,
   onOpenMobileSidebar,
   onQuickAdd,
+  activeProfile,
+  onSwitchProfile,
   isDark,
   onToggleTheme,
 }) => {
@@ -137,6 +149,26 @@ export const Header: React.FC<HeaderProps> = ({
             <span id="quickAddTxBtnText" className="hidden sm:inline">
               {isTransferTab ? 'Nova Transferência' : isIncomeTab ? 'Nova Entrada' : 'Novo Gasto'}
             </span>
+          </button>
+        )}
+
+        {activeProfile && (
+          <button
+            type="button"
+            onClick={onSwitchProfile}
+            title={`Usuário ativo: ${activeProfile.name}. Clique para trocar`}
+            className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700/70 transition-colors"
+          >
+            <span
+              className="w-6 h-6 rounded-lg text-white text-[10px] font-extrabold flex items-center justify-center shrink-0"
+              style={{ backgroundColor: activeProfile.avatarColor || '#4f46e5' }}
+            >
+              {getInitials(activeProfile.name)}
+            </span>
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 max-w-[110px] truncate">
+              {activeProfile.name}
+            </span>
+            <i className="fa-solid fa-repeat text-[10px] text-slate-400"></i>
           </button>
         )}
 

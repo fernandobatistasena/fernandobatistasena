@@ -1,4 +1,4 @@
-import { Account, Category, CreditCard, Transaction } from '../types';
+import { Account, Category, CreditCard, Transaction, UserProfile } from '../types';
 import { generateId, toISODate } from './finance';
 
 export const VALIDATION_LIMITS = {
@@ -8,6 +8,8 @@ export const VALIDATION_LIMITS = {
   COLOR_REGEX: /^#[0-9a-fA-F]{6}$/,
   ISO_DATE_REGEX: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
   ICON_REGEX: /^fa-[a-z0-9-]+$/,
+  PIN_HASH_REGEX: /^(|[a-f0-9]{64})$/,
+  PROFILE_NAME_MAX: 60,
   ACCOUNT_NAME_MAX: 80,
   ACCOUNT_TYPE_MAX: 50,
   PIX_KEY_MAX: 140,
@@ -117,6 +119,18 @@ export interface CloudTransactionPayload {
   transferGroupId: string;
   transferRole: '' | 'origin' | 'destination';
   transferPeerAccountId: string;
+  createdByProfileId: string;
+  createdByName: string;
+}
+
+export interface CloudUserProfilePayload {
+  id: string;
+  ownerId: string;
+  name: string;
+  role: 'admin' | 'member';
+  avatarColor: string;
+  pinHash: string;
+  active: boolean;
 }
 
 export function sanitizeAccountForCloud(account: Account, ownerId: string): CloudAccountPayload {
@@ -188,5 +202,30 @@ export function sanitizeTransactionForCloud(tx: Transaction, ownerId: string): C
     transferGroupId: sanitizeOptionalId(tx.transferGroupId),
     transferRole: role,
     transferPeerAccountId: sanitizeOptionalId(tx.transferPeerAccountId),
+    createdByProfileId: sanitizeOptionalId(tx.createdByProfileId),
+    createdByName: String(tx.createdByName || '')
+      .trim()
+      .slice(0, VALIDATION_LIMITS.PROFILE_NAME_MAX),
+  };
+}
+
+export function sanitizeUserProfileForCloud(
+  profile: UserProfile,
+  ownerId: string
+): CloudUserProfilePayload {
+  const rawHash = String(profile.pinHash || '').trim().toLowerCase();
+  const safeHash = VALIDATION_LIMITS.PIN_HASH_REGEX.test(rawHash) ? rawHash : '';
+
+  return {
+    id: sanitizeId(profile.id, 'prof'),
+    ownerId,
+    name: (String(profile.name || 'Usuário').trim() || 'Usuário').slice(
+      0,
+      VALIDATION_LIMITS.PROFILE_NAME_MAX
+    ),
+    role: profile.role === 'admin' ? 'admin' : 'member',
+    avatarColor: sanitizeColor(profile.avatarColor, '#4f46e5'),
+    pinHash: safeHash,
+    active: profile.active !== false,
   };
 }

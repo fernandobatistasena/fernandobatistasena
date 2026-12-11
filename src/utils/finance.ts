@@ -1,7 +1,18 @@
-import { Account, AppState, CreditCard, Transaction } from '../types';
+import { Account, AppState, CreditCard, Transaction, UserProfile } from '../types';
 
 export const STORAGE_KEY = 'fsenafinance_v1_data';
 export const THEME_KEY = 'fsenafinance_v1_theme';
+export const ACTIVE_PROFILE_KEY_PREFIX = 'fsenafinance_v1_profile_';
+
+export async function hashProfilePin(pin: string): Promise<string> {
+  const normalized = pin.trim();
+  if (!normalized) return '';
+  const data = new TextEncoder().encode(`fsena_pin_v1:${normalized}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
 
 export const MONTH_NAMES_SHORT = [
   'Jan',
@@ -77,6 +88,7 @@ export function loadInitialState(): AppState | null {
     }
     return {
       isSeedData: !!parsed.isSeedData,
+      profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
       accounts: parsed.accounts || [],
       cards: parsed.cards || [],
       categories: parsed.categories || [],
@@ -169,4 +181,35 @@ export function getCardStats(
     monthInvoiceTotal: Math.max(0, monthInvoiceTotal),
     monthItems,
   };
+}
+
+export function resolveTransactionAuthor(
+  tx: Transaction,
+  profiles: UserProfile[]
+): { id: string; name: string; color: string } | null {
+  if (tx.createdByProfileId) {
+    const found = profiles.find((p) => p.id === tx.createdByProfileId);
+    if (found) {
+      return {
+        id: found.id,
+        name: found.name,
+        color: found.avatarColor || '#4f46e5',
+      };
+    }
+    if (tx.createdByName) {
+      return {
+        id: tx.createdByProfileId,
+        name: tx.createdByName,
+        color: '#64748b',
+      };
+    }
+  }
+  if (tx.createdByName) {
+    return {
+      id: '',
+      name: tx.createdByName,
+      color: '#64748b',
+    };
+  }
+  return null;
 }

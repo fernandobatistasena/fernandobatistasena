@@ -7,10 +7,21 @@ export type TabName =
   | 'transfers'
   | 'categories'
   | 'reports'
+  | 'users'
   | 'backup';
 
 export type TransactionType = 'expense' | 'income';
 export type TransactionStatus = 'paid' | 'pending';
+export type UserRole = 'admin' | 'member';
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  role: UserRole;
+  avatarColor: string;
+  pinHash?: string;
+  active: boolean;
+}
 
 export interface Account {
   id: string;
@@ -56,10 +67,13 @@ export interface Transaction {
   transferGroupId?: string;
   transferRole?: 'origin' | 'destination';
   transferPeerAccountId?: string;
+  createdByProfileId?: string;
+  createdByName?: string;
 }
 
 export interface AppState {
   isSeedData: boolean;
+  profiles: UserProfile[];
   accounts: Account[];
   cards: CreditCard[];
   categories: Category[];

@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -13,7 +14,7 @@ import {
   DocumentReference,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { Account, AppState, Category, CreditCard, Transaction } from '../types';
+import { Account, AppState, Category, CreditCard, Transaction, UserProfile } from '../types';
 import { createSeedData } from '../utils/seedData';
 import {
   sanitizeAccountForCloud,
@@ -21,6 +22,7 @@ import {
   sanitizeCategoryForCloud,
   sanitizeId,
   sanitizeTransactionForCloud,
+  sanitizeUserProfileForCloud,
 } from '../utils/validation';
 
 const BATCH_CHUNK_SIZE = 400;
@@ -46,8 +48,22 @@ function userPath(uid: string): string {
   return `users/${uid}`;
 }
 
-function subcollectionPath(uid: string, sub: 'accounts' | 'cards' | 'categories' | 'transactions'): string {
+function subcollectionPath(
+  uid: string,
+  sub: 'profiles' | 'accounts' | 'cards' | 'categories' | 'transactions'
+): string {
   return `users/${uid}/${sub}`;
+}
+
+function mapDocToUserProfile(data: Record<string, unknown>, docId: string): UserProfile {
+  return {
+    id: String(data.id || docId),
+    name: String(data.name || 'Usuário'),
+    role: data.role === 'admin' ? 'admin' : 'member',
+    avatarColor: String(data.avatarColor || '#4f46e5'),
+    pinHash: String(data.pinHash || ''),
+    active: data.active !== false,
+  };
 }
 
 function mapDocToAccount(data: Record<string, unknown>, docId: string): Account {
@@ -106,12 +122,27 @@ function mapDocToTransaction(data: Record<string, unknown>, docId: string): Tran
     transferGroupId: data.transferGroupId ? String(data.transferGroupId) : undefined,
     transferRole: role,
     transferPeerAccountId: data.transferPeerAccountId ? String(data.transferPeerAccountId) : undefined,
+    createdByProfileId: data.createdByProfileId ? String(data.createdByProfileId) : '',
+    createdByName: data.createdByName ? String(data.createdByName) : '',
+  };
+}
+
+export function buildDefaultAdminProfile(displayName?: string | null): UserProfile {
+  const cleanName = String(displayName || '').trim().slice(0, 60) || 'Administrador';
+  return {
+    id: 'prof_admin',
+    name: cleanName,
+    role: 'admin',
+    avatarColor: '#4f46e5',
+    pinHash: '',
+    active: true,
   };
 }
 
 export async function initializeUserWorkspaceIfNeeded(
   uid: string,
-  localFallbackState: AppState | null
+  localFallbackState: AppState | null,
+  defaultAdminName?: string | null
 ): Promise<boolean> {
   const path = userPath(uid);
   const userRef = doc(db, 'users', uid);
@@ -124,10 +155,24 @@ export async function initializeUserWorkspaceIfNeeded(
   }
 
   if (snap.exists()) {
+    const profilesPath = subcollectionPath(uid, 'profiles');
+    try {
+      const q = query(collection(db, 'users', uid, 'profiles'), where('ownerId', '==', uid), limit(1));
+      const profSnap = await getDocs(q);
+      if (profSnap.empty) {
+        await saveUserProfileToCloud(uid, buildDefaultAdminProfile(defaultAdminName), false);
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, profilesPath);
+    }
     return false;
   }
 
   const initialState = localFallbackState || createSeedData();
+  const initialProfiles =
+    initialState.profiles && initialState.profiles.length > 0
+      ? initialState.profiles
+      : [buildDefaultAdminProfile(defaultAdminName)];
 
   try {
     await setDoc(userRef, {
@@ -140,7 +185,7 @@ export async function initializeUserWorkspaceIfNeeded(
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 
-  await writeFullWorkspaceCollections(uid, initialState, false);
+  await writeFullWorkspaceCollections(uid, { ...initialState, profiles: initialProfiles }, false);
   return !!localFallbackState;
 }
 
@@ -152,9 +197,23 @@ async function writeFullWorkspaceCollections(
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
 
   // Map old IDs -> sanitized IDs so references remain intact even for imported backups
+  const profIdMap = new Map<string, string>();
   const accIdMap = new Map<string, string>();
   const cardIdMap = new Map<string, string>();
   const catIdMap = new Map<string, string>();
+
+  (state.profiles || []).forEach((prof) => {
+    const clean = sanitizeUserProfileForCloud(prof, uid);
+    profIdMap.set(prof.id, clean.id);
+    const ref = doc(db, 'users', uid, 'profiles', clean.id);
+    ops.push((batch) =>
+      batch.set(ref, {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
 
   state.accounts.forEach((acc) => {
     const clean = sanitizeAccountForCloud(acc, uid);
@@ -206,6 +265,9 @@ async function writeFullWorkspaceCollections(
     const mappedPeerId = tx.transferPeerAccountId
       ? accIdMap.get(tx.transferPeerAccountId) || tx.transferPeerAccountId
       : '';
+    const mappedProfileId = tx.createdByProfileId
+      ? profIdMap.get(tx.createdByProfileId) || tx.createdByProfileId
+      : '';
 
     const clean = sanitizeTransactionForCloud(
       {
@@ -213,6 +275,7 @@ async function writeFullWorkspaceCollections(
         targetId: mappedTargetId,
         categoryId: mappedCatId,
         transferPeerAccountId: mappedPeerId,
+        createdByProfileId: mappedProfileId,
       },
       uid
     );
@@ -233,6 +296,7 @@ async function writeFullWorkspaceCollections(
 
 export interface WorkspaceListeners {
   onWorkspaceFlags: (isSeedData: boolean) => void;
+  onProfiles: (profiles: UserProfile[]) => void;
   onAccounts: (accounts: Account[]) => void;
   onCards: (cards: CreditCard[]) => void;
   onCategories: (categories: Category[]) => void;
@@ -241,6 +305,7 @@ export interface WorkspaceListeners {
 
 export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListeners): () => void {
   const userRef = doc(db, 'users', uid);
+  const profQuery = query(collection(db, 'users', uid, 'profiles'), where('ownerId', '==', uid));
   const accQuery = query(collection(db, 'users', uid, 'accounts'), where('ownerId', '==', uid));
   const cardQuery = query(collection(db, 'users', uid, 'cards'), where('ownerId', '==', uid));
   const catQuery = query(collection(db, 'users', uid, 'categories'), where('ownerId', '==', uid));
@@ -256,6 +321,17 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
     },
     (error) => {
       handleFirestoreError(error, OperationType.GET, userPath(uid));
+    }
+  );
+
+  const unsubProfiles = onSnapshot(
+    profQuery,
+    (snap) => {
+      const items = snap.docs.map((d) => mapDocToUserProfile(d.data(), d.id));
+      callbacks.onProfiles(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, subcollectionPath(uid, 'profiles'));
     }
   );
 
@@ -305,11 +381,53 @@ export function subscribeUserFinanceData(uid: string, callbacks: WorkspaceListen
 
   return () => {
     unsubUser();
+    unsubProfiles();
     unsubAccounts();
     unsubCards();
     unsubCategories();
     unsubTransactions();
   };
+}
+
+export async function saveUserProfileToCloud(
+  uid: string,
+  profile: UserProfile,
+  isEdit: boolean
+): Promise<void> {
+  const clean = sanitizeUserProfileForCloud(profile, uid);
+  const path = `${subcollectionPath(uid, 'profiles')}/${clean.id}`;
+  const ref = doc(db, 'users', uid, 'profiles', clean.id);
+
+  try {
+    if (isEdit) {
+      await updateDoc(ref, {
+        name: clean.name,
+        role: clean.role,
+        avatarColor: clean.avatarColor,
+        pinHash: clean.pinHash,
+        active: clean.active,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteUserProfileFromCloud(uid: string, profileId: string): Promise<void> {
+  const cleanId = sanitizeId(profileId, 'prof');
+  const path = `${subcollectionPath(uid, 'profiles')}/${cleanId}`;
+  try {
+    await commitBatchOps([(b) => b.delete(doc(db, 'users', uid, 'profiles', cleanId))], OperationType.DELETE, path);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export async function saveAccountToCloud(uid: string, account: Account, isEdit: boolean): Promise<void> {
@@ -455,6 +573,8 @@ export async function updateTransactionInCloud(uid: string, tx: Transaction): Pr
       targetType: clean.targetType,
       targetId: clean.targetId,
       status: clean.status,
+      createdByProfileId: clean.createdByProfileId,
+      createdByName: clean.createdByName,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -474,6 +594,8 @@ export async function updateTransferPairInCloud(uid: string, transferLegs: Trans
         date: clean.date,
         targetId: clean.targetId,
         transferPeerAccountId: clean.transferPeerAccountId,
+        createdByProfileId: clean.createdByProfileId,
+        createdByName: clean.createdByName,
         updatedAt: serverTimestamp(),
       });
   });
@@ -527,7 +649,7 @@ export async function deleteTransactionsInCloud(uid: string, txIds: string[]): P
 
 async function deleteAllDocsInSubcollections(
   uid: string,
-  subs: Array<'accounts' | 'cards' | 'categories' | 'transactions'>
+  subs: Array<'profiles' | 'accounts' | 'cards' | 'categories' | 'transactions'>
 ): Promise<void> {
   const refsToDelete: DocumentReference[] = [];
 
@@ -578,8 +700,17 @@ export async function replaceWorkspaceInCloud(
   nextState: AppState,
   isSeedData: boolean
 ): Promise<void> {
-  await deleteAllDocsInSubcollections(uid, ['accounts', 'cards', 'categories', 'transactions']);
-  await writeFullWorkspaceCollections(uid, nextState, true);
+  const hasIncomingProfiles = Array.isArray(nextState.profiles) && nextState.profiles.length > 0;
+  const subsToDelete: Array<'profiles' | 'accounts' | 'cards' | 'categories' | 'transactions'> = hasIncomingProfiles
+    ? ['profiles', 'accounts', 'cards', 'categories', 'transactions']
+    : ['accounts', 'cards', 'categories', 'transactions'];
+
+  await deleteAllDocsInSubcollections(uid, subsToDelete);
+  await writeFullWorkspaceCollections(
+    uid,
+    hasIncomingProfiles ? nextState : { ...nextState, profiles: [] },
+    true
+  );
 
   try {
     await updateDoc(doc(db, 'users', uid), {
