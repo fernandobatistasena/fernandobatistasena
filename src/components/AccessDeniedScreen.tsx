@@ -20,7 +20,7 @@ export const AccessDeniedScreen: React.FC<AccessDeniedScreenProps> = ({
   onSwitchAccount,
   onSignOut,
 }) => {
-  const logoUrl = `${import.meta.env.BASE_URL}assets/aistudio/FSENA_01b72fda.jpeg`;
+  const logoUrl = `${import.meta.env.BASE_URL}assets/aistudio/3k_finance_b0c68614.jpeg`;
 
   const description =
     reason === 'system-disabled'
@@ -29,7 +29,7 @@ export const AccessDeniedScreen: React.FC<AccessDeniedScreenProps> = ({
       ? 'Este e-mail Gmail está temporariamente bloqueado pelo administrador.'
       : reason === 'unverified'
       ? 'Sua conta Google precisa ter um e-mail verificado para acessar este aplicativo.'
-      : 'Este e-mail Gmail ainda não foi liberado para acessar o FSena Finance.';
+      : 'Este e-mail Gmail ainda não foi liberado para acessar o 3K Finance.';
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 relative">
@@ -44,11 +44,11 @@ export const AccessDeniedScreen: React.FC<AccessDeniedScreenProps> = ({
 
       <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xl p-8 space-y-6 text-center">
         <div className="flex flex-col items-center space-y-3">
-          <div className="w-24 h-24 rounded-3xl bg-[#f4f5f7] border border-slate-200/80 dark:border-slate-700/70 shadow-sm overflow-hidden flex items-center justify-center">
+          <div className="w-24 h-24 rounded-3xl bg-white border border-slate-200/80 dark:border-slate-700/70 shadow-sm overflow-hidden flex items-center justify-center">
             <img
               src={logoUrl}
-              alt="FSena Finance"
-              className="w-full h-full object-cover origin-center scale-[1.48]"
+              alt="3K Finance"
+              className="w-full h-full object-cover origin-center scale-[1.45]"
             />
           </div>
 

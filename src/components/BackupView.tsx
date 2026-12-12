@@ -72,7 +72,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `fsenafinance_${
+    a.download = `3kfinance_${
       scope === 'month' ? `${selectedYear}_${String(selectedMonth + 1).padStart(2, '0')}` : 'completo'
     }.csv`;
     a.click();
@@ -85,7 +85,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `backup_fsenafinance_${toISODate(new Date())}.json`;
+    a.download = `backup_3kfinance_${toISODate(new Date())}.json`;
     a.click();
     URL.revokeObjectURL(url);
     onShowToast('Backup JSON baixado com sucesso!');

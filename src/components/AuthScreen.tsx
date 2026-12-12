@@ -22,7 +22,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onToggleTheme,
 }) => {
   const currentUrl = typeof window !== 'undefined' ? window.location.href : '#';
-  const logoUrl = `${import.meta.env.BASE_URL}assets/aistudio/FSENA_01b72fda.jpeg`;
+  const logoUrl = `${import.meta.env.BASE_URL}assets/aistudio/3k_finance_b0c68614.jpeg`;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 relative">
@@ -37,17 +37,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xl p-8 space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="w-40 h-40 rounded-3xl bg-[#f4f5f7] border border-slate-200/80 dark:border-slate-700/70 shadow-sm overflow-hidden flex items-center justify-center">
+          <div className="w-40 h-40 rounded-3xl bg-white border border-slate-200/80 dark:border-slate-700/70 shadow-sm overflow-hidden flex items-center justify-center">
             <img
               src={logoUrl}
-              alt="FSena Finance"
-              className="w-full h-full object-cover origin-center scale-[1.48]"
+              alt="3K Finance"
+              className="w-full h-full object-cover origin-center scale-[1.45]"
             />
           </div>
           <div>
-            <h1 className="sr-only">FSENA FINANCE</h1>
+            <h1 className="sr-only">3K FINANCE</h1>
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Controle Financeiro Pessoal na Nuvem
+              Gestão Financeira Inteligente na Nuvem
             </p>
           </div>
         </div>

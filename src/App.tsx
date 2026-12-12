@@ -1107,7 +1107,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 gap-3">
         <i className="fa-solid fa-spinner fa-spin text-2xl text-indigo-600 dark:text-indigo-400"></i>
-        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Carregando FSena Finance...</p>
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Carregando 3K Finance...</p>
       </div>
     );
   }

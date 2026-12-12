@@ -23,7 +23,7 @@ export function createSeedData(): AppState {
   ];
 
   const accounts: Account[] = [
-    { id: 'acc_nu', name: 'Conta Digital Nubank', type: 'Conta Corrente', initialBalance: 3200.0, pixKey: 'contato@fsenafinance.com.br', color: '#8b5cf6' },
+    { id: 'acc_nu', name: 'Conta Digital Nubank', type: 'Conta Corrente', initialBalance: 3200.0, pixKey: 'contato@3kfinance.com.br', color: '#8b5cf6' },
     { id: 'acc_itau', name: 'Itaú Personalité', type: 'Conta Corrente', initialBalance: 4850.0, pixKey: '+5538999999999', color: '#f97316' },
     { id: 'acc_cart', name: 'Carteira Física', type: 'Carteira', initialBalance: 350.0, pixKey: '', color: '#10b981' },
     { id: 'acc_xp', name: 'Corretora XP', type: 'Investimentos', initialBalance: 15400.0, pixKey: '', color: '#0ea5e9' },

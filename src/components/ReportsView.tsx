@@ -322,7 +322,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `dre_fsenafinance_${toISODate(new Date())}.csv`;
+    a.download = `dre_3kfinance_${toISODate(new Date())}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     onShowToast('Relatório DRE exportado em CSV!');
@@ -341,15 +341,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {/* Cabeçalho exclusivo para Impressão / PDF */}
       <div className="print-header hidden items-center justify-between pb-4 border-b-2 border-slate-800">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-[#f4f5f7] border border-slate-300 overflow-hidden shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-white border border-slate-300 overflow-hidden shrink-0">
             <img
-              src={`${import.meta.env.BASE_URL}assets/aistudio/FSENA_01b72fda.jpeg`}
-              alt="FSena Finance"
-              className="w-full h-full object-cover origin-[50%_29%] scale-[2.75]"
+              src={`${import.meta.env.BASE_URL}assets/aistudio/3k_finance_b0c68614.jpeg`}
+              alt="3K Finance"
+              className="w-full h-full object-cover origin-[50%_29%] scale-[2.35]"
             />
           </div>
           <div>
-            <h1 className="text-xl font-extrabold text-slate-900">FSENA FINANCE — Relatório Financeiro Consolidado</h1>
+            <h1 className="text-xl font-extrabold text-slate-900">3K FINANCE — Relatório Financeiro Consolidado</h1>
             <p id="printReportSubtitle" className="text-xs text-slate-600 mt-0.5">
               Período analisado: {bounds.label}
             </p>

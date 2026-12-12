@@ -845,7 +845,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   useEffect(() => {
     if (isOpen && pixKey.trim() && previewCanvasRef.current) {
-      const payload = buildPixEMVPayload(pixKey.trim(), name.trim() || 'FSENA FINANCE');
+      const payload = buildPixEMVPayload(pixKey.trim(), name.trim() || '3K FINANCE');
       renderQRCodeToCanvas(previewCanvasRef.current, payload, 60);
     }
   }, [isOpen, pixKey, name]);

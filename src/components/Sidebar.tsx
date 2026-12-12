@@ -63,19 +63,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         } lg:translate-x-0 transition-transform duration-200 ease-in-out flex flex-col justify-between overflow-y-auto`}
       >
         <div>
-          {/* Logo FSena Finance */}
+          {/* Logo 3K Finance */}
           <div className="h-16 flex items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#f4f5f7] border border-slate-200/80 dark:border-slate-700/70 overflow-hidden shadow-xs shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-white border border-slate-200/80 dark:border-slate-700/70 overflow-hidden shadow-xs shrink-0">
                 <img
-                  src={`${import.meta.env.BASE_URL}assets/aistudio/FSENA_01b72fda.jpeg`}
-                  alt="FSena Finance"
-                  className="w-full h-full object-cover origin-[50%_29%] scale-[2.75]"
+                  src={`${import.meta.env.BASE_URL}assets/aistudio/3k_finance_b0c68614.jpeg`}
+                  alt="3K Finance"
+                  className="w-full h-full object-cover origin-[50%_29%] scale-[2.35]"
                 />
               </div>
               <div className="leading-tight">
-                <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white block">FSENA</span>
-                <span className="block text-[10px] uppercase tracking-[0.22em] text-sky-700 dark:text-sky-400 font-bold -mt-0.5">
+                <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white block">3K</span>
+                <span className="block text-[10px] uppercase tracking-[0.22em] text-emerald-600 dark:text-emerald-400 font-bold -mt-0.5">
                   FINANCE
                 </span>
               </div>

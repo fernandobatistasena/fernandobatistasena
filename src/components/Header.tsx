@@ -78,7 +78,7 @@ export const Header: React.FC<HeaderProps> = ({
               ? isMasterOwner
                 ? 'Empresas & Acessos'
                 : 'Usuários da Empresa'
-              : TAB_TITLES[currentTab] || 'FSena Finance'}
+              : TAB_TITLES[currentTab] || '3K Finance'}
           </h1>
           {activeSystemName && currentTab !== 'users' && (
             <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-xs font-semibold shrink-0">
