@@ -25,6 +25,14 @@ export interface SharedSystem {
   createdByEmail: string;
 }
 
+export interface PlatformAdmin {
+  email: string;
+  label: string;
+  active: boolean;
+  addedByUid: string;
+  addedByEmail: string;
+}
+
 export interface AllowedEmail {
   email: string;
   label: string;
@@ -49,6 +57,7 @@ export interface Account {
   initialBalance: number;
   pixKey?: string;
   color: string;
+  archived?: boolean;
 }
 
 export interface CreditCard {
@@ -58,6 +67,7 @@ export interface CreditCard {
   closingDay: number;
   dueDay: number;
   color: string;
+  archived?: boolean;
 }
 
 export interface Category {
@@ -66,6 +76,7 @@ export interface Category {
   type: TransactionType;
   icon: string;
   color: string;
+  archived?: boolean;
 }
 
 export interface Transaction {

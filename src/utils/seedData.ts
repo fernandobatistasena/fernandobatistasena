@@ -12,14 +12,14 @@ export function createSeedData(): AppState {
   };
 
   const categories: Category[] = [
-    { id: 'cat_sal', name: 'Salário', type: 'income', icon: 'fa-money-bill-wave', color: '#10b981' },
-    { id: 'cat_inv', name: 'Investimentos', type: 'income', icon: 'fa-chart-line', color: '#06b6d4' },
-    { id: 'cat_ali', name: 'Alimentação', type: 'expense', icon: 'fa-utensils', color: '#f97316' },
-    { id: 'cat_mor', name: 'Moradia', type: 'expense', icon: 'fa-house', color: '#6366f1' },
-    { id: 'cat_tra', name: 'Transporte', type: 'expense', icon: 'fa-car', color: '#3b82f6' },
-    { id: 'cat_laz', name: 'Lazer', type: 'expense', icon: 'fa-gamepad', color: '#ec4899' },
-    { id: 'cat_sau', name: 'Saúde', type: 'expense', icon: 'fa-heart-pulse', color: '#ef4444' },
-    { id: 'cat_edu', name: 'Educação', type: 'expense', icon: 'fa-graduation-cap', color: '#8b5cf6' },
+    { id: 'cat_sal', name: 'Salário', type: 'income', icon: 'money-bill-wave', color: '#10b981' },
+    { id: 'cat_inv', name: 'Investimentos', type: 'income', icon: 'chart-line', color: '#06b6d4' },
+    { id: 'cat_ali', name: 'Alimentação', type: 'expense', icon: 'utensils', color: '#f97316' },
+    { id: 'cat_mor', name: 'Moradia', type: 'expense', icon: 'house', color: '#6366f1' },
+    { id: 'cat_tra', name: 'Transporte', type: 'expense', icon: 'car', color: '#3b82f6' },
+    { id: 'cat_laz', name: 'Lazer', type: 'expense', icon: 'gamepad', color: '#ec4899' },
+    { id: 'cat_sau', name: 'Saúde', type: 'expense', icon: 'heart-pulse', color: '#ef4444' },
+    { id: 'cat_edu', name: 'Educação', type: 'expense', icon: 'graduation-cap', color: '#8b5cf6' },
   ];
 
   const accounts: Account[] = [
@@ -74,14 +74,14 @@ export function createSeedData(): AppState {
 
 export function createCleanWorkspaceData(): AppState {
   const categories: Category[] = [
-    { id: 'cat_sal', name: 'Salário / Receitas', type: 'income', icon: 'fa-money-bill-wave', color: '#10b981' },
-    { id: 'cat_inv', name: 'Investimentos', type: 'income', icon: 'fa-chart-line', color: '#06b6d4' },
-    { id: 'cat_ali', name: 'Alimentação', type: 'expense', icon: 'fa-utensils', color: '#f97316' },
-    { id: 'cat_mor', name: 'Moradia / Fixos', type: 'expense', icon: 'fa-house', color: '#6366f1' },
-    { id: 'cat_tra', name: 'Transporte', type: 'expense', icon: 'fa-car', color: '#3b82f6' },
-    { id: 'cat_laz', name: 'Lazer', type: 'expense', icon: 'fa-gamepad', color: '#ec4899' },
-    { id: 'cat_sau', name: 'Saúde', type: 'expense', icon: 'fa-heart-pulse', color: '#ef4444' },
-    { id: 'cat_edu', name: 'Educação', type: 'expense', icon: 'fa-graduation-cap', color: '#8b5cf6' },
+    { id: 'cat_sal', name: 'Salário / Receitas', type: 'income', icon: 'money-bill-wave', color: '#10b981' },
+    { id: 'cat_inv', name: 'Investimentos', type: 'income', icon: 'chart-line', color: '#06b6d4' },
+    { id: 'cat_ali', name: 'Alimentação', type: 'expense', icon: 'utensils', color: '#f97316' },
+    { id: 'cat_mor', name: 'Moradia / Fixos', type: 'expense', icon: 'house', color: '#6366f1' },
+    { id: 'cat_tra', name: 'Transporte', type: 'expense', icon: 'car', color: '#3b82f6' },
+    { id: 'cat_laz', name: 'Lazer', type: 'expense', icon: 'gamepad', color: '#ec4899' },
+    { id: 'cat_sau', name: 'Saúde', type: 'expense', icon: 'heart-pulse', color: '#ef4444' },
+    { id: 'cat_edu', name: 'Educação', type: 'expense', icon: 'graduation-cap', color: '#8b5cf6' },
   ];
 
   const accounts: Account[] = [

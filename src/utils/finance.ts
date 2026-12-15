@@ -1,7 +1,8 @@
 import { Account, AppState, CreditCard, Transaction } from '../types';
+import { LEGACY_STORAGE_KEYS, STORAGE_KEYS } from '../config/platform';
 
-export const STORAGE_KEY = 'fsenafinance_v1_data';
-export const THEME_KEY = 'fsenafinance_v1_theme';
+export const STORAGE_KEY = STORAGE_KEYS.data;
+export const THEME_KEY = STORAGE_KEYS.theme;
 
 export const MONTH_NAMES_SHORT = [
   'Jan',
@@ -64,12 +65,39 @@ export function buildClampedISODate(year: number, monthIndex: number, day: numbe
 }
 
 export function generateId(prefix = 'id'): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const safePrefix =
+    String(prefix || 'id')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 16) || 'id';
+
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return `${safePrefix}_${globalThis.crypto.randomUUID().replace(/-/g, '')}`;
+  }
+
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${safePrefix}_${hex}`;
+  }
+
+  const ts = Date.now().toString(36);
+  const perf = typeof performance !== 'undefined' ? Math.floor(performance.now() * 1000).toString(36) : '0';
+  return `${safePrefix}_${ts}_${perf}`;
+}
+
+export function clearStoredWorkspaceData(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEYS.data);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function loadInitialState(): AppState | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEYS.data);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.accounts) || !Array.isArray(parsed.transactions)) {

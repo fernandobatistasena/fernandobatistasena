@@ -1,5 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  Info,
+  QrCode,
+  X,
+} from 'lucide-react';
+import {
   Account,
   AppState,
   Category,
@@ -20,6 +32,7 @@ import {
 } from '../utils/finance';
 import { buildPixEMVPayload, renderQRCodeToCanvas } from '../utils/pix';
 import { VALIDATION_LIMITS } from '../utils/validation';
+import { CATEGORY_ICON_OPTIONS, CategoryIcon, normalizeCategoryIconKey, PixIcon } from './Icons';
 
 /* ===================================================================== */
 /* 1. MODAL DE TRANSAÇÃO / TRANSFERÊNCIA / CONTA A PAGAR                 */
@@ -77,18 +90,24 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setCardInstallmentsCount(2);
     setInstallments(1);
 
-    const defaultFrom = appState.accounts[0]?.id || '';
-    const defaultTo = appState.accounts[1]?.id || appState.accounts[0]?.id || '';
+    const activeAccounts = appState.accounts.filter((a) => !a.archived);
+    const usableAccounts = activeAccounts.length > 0 ? activeAccounts : appState.accounts;
+    const activeCards = appState.cards.filter((c) => !c.archived);
+    const activeCategories = appState.categories.filter((c) => !c.archived);
+    const usableCategories = activeCategories.length > 0 ? activeCategories : appState.categories;
+
+    const defaultFrom = usableAccounts[0]?.id || '';
+    const defaultTo = usableAccounts[1]?.id || usableAccounts[0]?.id || '';
 
     const getDefaultTarget = (typeForTarget: TransactionType) => {
-      if (appState.accounts.length > 0) return `account:${appState.accounts[0].id}`;
-      if (typeForTarget !== 'income' && appState.cards.length > 0) return `card:${appState.cards[0].id}`;
+      if (usableAccounts.length > 0) return `account:${usableAccounts[0].id}`;
+      if (typeForTarget !== 'income' && activeCards.length > 0) return `card:${activeCards[0].id}`;
       return '';
     };
 
     const getDefaultCategory = (typeForCat: TransactionType) => {
-      const matching = appState.categories.filter((c) => c.type === typeForCat);
-      return matching[0]?.id || appState.categories[0]?.id || '';
+      const matching = usableCategories.filter((c) => c.type === typeForCat);
+      return matching[0]?.id || usableCategories[0]?.id || '';
     };
 
     if (config.txId) {
@@ -165,9 +184,27 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const showCardInstallmentOption = !txId && !isPayableMode && txMode === 'expense' && isCardTarget;
   const showStatusField = !isTransfer && (isPayableMode || !!txId);
 
-  const matchingCats =
-    txMode === 'transfer' ? [] : appState.categories.filter((c) => c.type === txMode);
-  const categoryOptions = matchingCats.length > 0 ? matchingCats : appState.categories;
+  const activeCategories = appState.categories.filter((c) => !c.archived);
+  const matchingActiveCats =
+    txMode === 'transfer' ? [] : activeCategories.filter((c) => c.type === txMode);
+  const baseCats = matchingActiveCats.length > 0 ? matchingActiveCats : activeCategories;
+  const currentEditingCat =
+    txId && categoryId ? appState.categories.find((c) => c.id === categoryId) : undefined;
+  const categoryOptions =
+    currentEditingCat && !baseCats.some((c) => c.id === currentEditingCat.id)
+      ? [currentEditingCat, ...baseCats]
+      : baseCats;
+
+  const selectableAccounts = appState.accounts.filter(
+    (a) =>
+      !a.archived ||
+      (txId &&
+        (targetRaw === `account:${a.id}` || transferFromId === a.id || transferToId === a.id))
+  );
+
+  const selectableCards = appState.cards.filter(
+    (c) => !c.archived || (txId && targetRaw === `card:${c.id}`)
+  );
 
   const modalTitle = txId
     ? isTransfer
@@ -398,9 +435,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <i className="fa-solid fa-xmark"></i>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -468,7 +505,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   >
                     {categoryOptions.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name}
+                        {c.archived ? `${c.name} (Arquivada)` : c.name}
                       </option>
                     ))}
                   </select>
@@ -483,20 +520,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     onChange={(e) => setTargetRaw(e.target.value)}
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    {appState.accounts.length > 0 && (
+                    {selectableAccounts.length > 0 && (
                       <optgroup label="Contas Bancárias / Carteira">
-                        {appState.accounts.map((a) => (
+                        {selectableAccounts.map((a) => (
                           <option key={`account:${a.id}`} value={`account:${a.id}`}>
-                            {a.name}
+                            {a.archived ? `${a.name} (Arquivada)` : a.name}
                           </option>
                         ))}
                       </optgroup>
                     )}
-                    {txMode !== 'income' && appState.cards.length > 0 && (
+                    {txMode !== 'income' && selectableCards.length > 0 && (
                       <optgroup label="Cartões de Crédito">
-                        {appState.cards.map((c) => (
+                        {selectableCards.map((c) => (
                           <option key={`card:${c.id}`} value={`card:${c.id}`}>
-                            💳 {c.name}
+                            Cartão: {c.archived ? `${c.name} (Arquivado)` : c.name}
                           </option>
                         ))}
                       </optgroup>
@@ -507,8 +544,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             ) : (
               <>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                    <i className="fa-solid fa-arrow-up-from-bracket text-rose-500 mr-1"></i> Conta de Origem (Sai) *
+                  <label className="flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    <ArrowUpRight className="w-3.5 h-3.5 text-rose-500" /> Conta de Origem (Sai) *
                   </label>
                   <select
                     value={transferFromId}
@@ -516,17 +553,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       const nextFromId = e.target.value;
                       setTransferFromId(nextFromId);
                       if (transferToId === nextFromId) {
-                        const firstValidDest = appState.accounts.find((a) => a.id !== nextFromId);
+                        const firstValidDest = selectableAccounts.find((a) => a.id !== nextFromId);
                         setTransferToId(firstValidDest?.id || '');
                       }
                     }}
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500"
                   >
-                    {appState.accounts.map((acc) => {
+                    {selectableAccounts.map((acc) => {
                       const bal = getAccountCurrentBalance(acc.id, appState.accounts, appState.transactions);
                       return (
                         <option key={acc.id} value={acc.id}>
-                          {acc.name} ({formatBRL(bal)})
+                          {acc.archived ? `${acc.name} (Arquivada)` : acc.name} ({formatBRL(bal)})
                         </option>
                       );
                     })}
@@ -534,22 +571,21 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                    <i className="fa-solid fa-arrow-right-to-bracket text-emerald-500 mr-1"></i> Conta de Destino
-                    (Entra) *
+                  <label className="flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-500" /> Conta de Destino (Entra) *
                   </label>
                   <select
                     value={transferToId}
                     onChange={(e) => setTransferToId(e.target.value)}
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500"
                   >
-                    {appState.accounts
+                    {selectableAccounts
                       .filter((acc) => acc.id !== transferFromId)
                       .map((acc) => {
                         const bal = getAccountCurrentBalance(acc.id, appState.accounts, appState.transactions);
                         return (
                           <option key={acc.id} value={acc.id}>
-                            {acc.name} ({formatBRL(bal)})
+                            {acc.archived ? `${acc.name} (Arquivada)` : acc.name} ({formatBRL(bal)})
                           </option>
                         );
                       })}
@@ -557,7 +593,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </div>
 
                 <div className="sm:col-span-2 p-3 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/50 text-[11px] text-sky-800 dark:text-sky-300 flex items-center gap-2.5">
-                  <i className="fa-solid fa-circle-info text-sky-600 dark:text-sky-400 text-sm shrink-0"></i>
+                  <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                   <span>
                     O valor será debitado da conta de origem e creditado na conta de destino sem alterar seus
                     indicadores mensais de receitas ou despesas.
@@ -639,7 +675,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 />
               </div>
             )}
-
           </div>
 
           {isPayableMode && (
@@ -652,13 +687,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className={`px-5 py-2 rounded-xl text-xs font-semibold text-white shadow-sm ${
+              className={`px-5 py-2 rounded-xl text-xs font-semibold text-white shadow-sm cursor-pointer ${
                 isTransfer
                   ? 'bg-sky-600 hover:bg-sky-700'
                   : txMode === 'income'
@@ -700,13 +735,18 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const [paymentDate, setPaymentDate] = useState(toISODate(new Date()));
 
+  const selectableAccounts = accounts.filter(
+    (a) => !a.archived || (tx?.targetType === 'account' && tx.targetId === a.id)
+  );
+
   useEffect(() => {
     if (!tx) return;
     setPaymentDate(toISODate(new Date()));
-    if (tx.targetType === 'account' && accounts.some((a) => a.id === tx.targetId)) {
+    const activeAccounts = accounts.filter((a) => !a.archived);
+    if (tx.targetType === 'account' && activeAccounts.some((a) => a.id === tx.targetId)) {
       setSelectedAccountId(tx.targetId);
     } else {
-      setSelectedAccountId(accounts[0]?.id || '');
+      setSelectedAccountId(activeAccounts[0]?.id || accounts[0]?.id || '');
     }
   }, [tx, accounts]);
 
@@ -726,14 +766,14 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
       <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-            <i className="fa-solid fa-circle-check text-emerald-500"></i> Baixar / Pagar Conta
+            <CheckCircle2 className="w-4 h-4 text-emerald-500" /> Baixar / Pagar Conta
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <i className="fa-solid fa-xmark"></i>
+            <X className="w-4 h-4" />
           </button>
         </div>
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
@@ -755,11 +795,11 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
               onChange={(e) => setSelectedAccountId(e.target.value)}
               className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
-              {accounts.map((acc) => {
+              {selectableAccounts.map((acc) => {
                 const currentBal = getAccountCurrentBalance(acc.id, accounts, transactions);
                 return (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name} (Saldo: {formatBRL(currentBal)})
+                    {acc.archived ? `${acc.name} (Arquivada)` : acc.name} (Saldo: {formatBRL(currentBal)})
                   </option>
                 );
               })}
@@ -786,15 +826,15 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-1.5"
+              className="px-5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-1.5 cursor-pointer"
             >
-              <i className="fa-solid fa-check"></i> Confirmar Baixa
+              <Check className="w-3.5 h-3.5" /> Confirmar Baixa
             </button>
           </div>
         </form>
@@ -863,6 +903,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         initialBalance: parseFloat(initialBalance) || 0,
         pixKey: pixKey.trim(),
         color,
+        archived: editingAccount?.archived ?? false,
       },
       !!editingAccount
     );
@@ -881,9 +922,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <i className="fa-solid fa-xmark"></i>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -933,9 +974,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              <i className="fa-brands fa-pix text-teal-600 dark:text-teal-400 mr-1"></i> Chave Pix (gera QR Code no
-              card)
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              <PixIcon className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" /> Chave Pix (gera QR Code no card)
             </label>
             <input
               type="text"
@@ -974,13 +1014,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white"
+              className="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
             >
               Salvar Conta
             </button>
@@ -1027,14 +1067,14 @@ export const PixZoomModal: React.FC<PixZoomModalProps> = ({ account, onClose, on
       <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-xs w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden p-6 text-center space-y-4">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400">
-            <i className="fa-brands fa-pix"></i> Receber via Pix
+            <PixIcon className="w-3.5 h-3.5" /> Receber via Pix
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <i className="fa-solid fa-xmark"></i>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -1051,16 +1091,16 @@ export const PixZoomModal: React.FC<PixZoomModalProps> = ({ account, onClose, on
           <button
             type="button"
             onClick={() => copyText(account.pixKey!, 'Chave Pix copiada para a área de transferência!')}
-            className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+            className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
-            <i className="fa-regular fa-copy"></i> Copiar Chave Pix
+            <Copy className="w-3.5 h-3.5" /> Copiar Chave Pix
           </button>
           <button
             type="button"
             onClick={() => copyText(payload, 'Código Pix Copia e Cola copiado!')}
-            className="w-full py-2 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+            className="w-full py-2 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
-            <i className="fa-solid fa-qrcode"></i> Copiar Código Pix (Copia e Cola)
+            <QrCode className="w-3.5 h-3.5" /> Copiar Código Pix (Copia e Cola)
           </button>
         </div>
       </div>
@@ -1130,6 +1170,7 @@ export const CardModal: React.FC<CardModalProps> = ({
         closingDay: parsedClosing,
         dueDay: parsedDue,
         color,
+        archived: editingCard?.archived ?? false,
       },
       !!editingCard
     );
@@ -1148,9 +1189,9 @@ export const CardModal: React.FC<CardModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <i className="fa-solid fa-xmark"></i>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -1231,13 +1272,13 @@ export const CardModal: React.FC<CardModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white"
+              className="px-5 py-2 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white cursor-pointer"
             >
               Salvar Cartão
             </button>
@@ -1266,7 +1307,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [type, setType] = useState<TransactionType>('expense');
-  const [icon, setIcon] = useState('fa-utensils');
+  const [icon, setIcon] = useState('utensils');
   const [color, setColor] = useState('#6366f1');
 
   useEffect(() => {
@@ -1274,12 +1315,12 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
     if (editingCategory) {
       setName(editingCategory.name);
       setType(editingCategory.type);
-      setIcon(editingCategory.icon);
+      setIcon(normalizeCategoryIconKey(editingCategory.icon));
       setColor(editingCategory.color);
     } else {
       setName('');
       setType('expense');
-      setIcon('fa-utensils');
+      setIcon('utensils');
       setColor('#6366f1');
     }
   }, [isOpen, editingCategory]);
@@ -1296,6 +1337,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
         type,
         icon,
         color,
+        archived: editingCategory?.archived ?? false,
       },
       !!editingCategory
     );
@@ -1314,9 +1356,9 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <i className="fa-solid fa-xmark"></i>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -1349,24 +1391,25 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Ícone</label>
-              <select
-                value={icon}
-                onChange={(e) => setIcon(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <option value="fa-utensils">Alimentação (Talheres)</option>
-                <option value="fa-house">Moradia (Casa)</option>
-                <option value="fa-car">Transporte (Carro)</option>
-                <option value="fa-gamepad">Lazer (Controle)</option>
-                <option value="fa-heart-pulse">Saúde (Coração)</option>
-                <option value="fa-graduation-cap">Educação (Chapéu)</option>
-                <option value="fa-money-bill-wave">Salário (Dinheiro)</option>
-                <option value="fa-chart-line">Investimentos (Gráfico)</option>
-                <option value="fa-bag-shopping">Compras (Sacola)</option>
-                <option value="fa-paw">Pets (Pata)</option>
-                <option value="fa-bolt">Contas/Energia (Raio)</option>
-                <option value="fa-tag">Geral (Etiqueta)</option>
-              </select>
+              <div className="flex items-center gap-2">
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs"
+                  style={{ backgroundColor: color }}
+                >
+                  <CategoryIcon icon={icon} className="w-4 h-4" />
+                </div>
+                <select
+                  value={icon}
+                  onChange={(e) => setIcon(e.target.value)}
+                  className="w-full px-3 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  {CATEGORY_ICON_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Cor</label>
@@ -1382,13 +1425,13 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white"
+              className="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
             >
               Salvar Categoria
             </button>
@@ -1418,7 +1461,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({ confirmState, onResu
       <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-            <i className="fa-solid fa-triangle-exclamation"></i>
+            <AlertTriangle className="w-5 h-5" />
           </div>
           <div>
             <h3 className="font-bold text-sm text-slate-900 dark:text-white">{confirmState.title}</h3>
@@ -1429,14 +1472,14 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({ confirmState, onResu
           <button
             type="button"
             onClick={() => onResult(false)}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             Cancelar
           </button>
           <button
             type="button"
             onClick={() => onResult(true)}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white"
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
           >
             Confirmar
           </button>
@@ -1455,10 +1498,11 @@ export const ToastContainer: React.FC<{ toasts: ToastItem[] }> = ({ toasts }) =>
     error: 'bg-rose-600 text-white',
     info: 'bg-slate-800 dark:bg-slate-700 text-white',
   };
-  const icons = {
-    success: 'fa-circle-check',
-    error: 'fa-circle-exclamation',
-    info: 'fa-circle-info',
+
+  const renderIcon = (type: ToastItem['type']) => {
+    if (type === 'success') return <CheckCircle2 className="w-4 h-4 shrink-0" />;
+    if (type === 'error') return <AlertCircle className="w-4 h-4 shrink-0" />;
+    return <Info className="w-4 h-4 shrink-0" />;
   };
 
   return (
@@ -1470,7 +1514,7 @@ export const ToastContainer: React.FC<{ toasts: ToastItem[] }> = ({ toasts }) =>
             colors[toast.type] || colors.info
           }`}
         >
-          <i className={`fa-solid ${icons[toast.type] || icons.info} text-sm`}></i>
+          {renderIcon(toast.type)}
           <span>{toast.message}</span>
         </div>
       ))}

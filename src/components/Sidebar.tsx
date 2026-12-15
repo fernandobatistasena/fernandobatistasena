@@ -1,4 +1,21 @@
 import React from 'react';
+import {
+  ArrowLeftRight,
+  BarChart3,
+  Building2,
+  FileSpreadsheet,
+  FileText,
+  FlaskConical,
+  Landmark,
+  LogOut,
+  PieChart,
+  Tags,
+  TrendingDown,
+  TrendingUp,
+  Users,
+  X,
+} from 'lucide-react';
+import { APP_BRAND } from '../config/platform';
 import { SharedSystem, TabName } from '../types';
 
 interface SidebarProps {
@@ -63,20 +80,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
         } lg:translate-x-0 transition-transform duration-200 ease-in-out flex flex-col justify-between overflow-y-auto`}
       >
         <div>
-          {/* Logo 3K Finance */}
+          {/* Logo */}
           <div className="h-16 flex items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-white border border-slate-200/80 dark:border-slate-700/70 overflow-hidden shadow-xs shrink-0">
                 <img
                   src={`${import.meta.env.BASE_URL}assets/aistudio/3k_finance_b0c68614.jpeg`}
-                  alt="3K Finance"
+                  alt={APP_BRAND.name}
                   className="w-full h-full object-cover origin-[50%_29%] scale-[2.35]"
                 />
               </div>
               <div className="leading-tight">
-                <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white block">3K</span>
+                <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white block">
+                  {APP_BRAND.shortName}
+                </span>
                 <span className="block text-[10px] uppercase tracking-[0.22em] text-emerald-600 dark:text-emerald-400 font-bold -mt-0.5">
-                  FINANCE
+                  {APP_BRAND.subtitle}
                 </span>
               </div>
             </div>
@@ -86,7 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={onCloseMobile}
               className="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
-              <i className="fa-solid fa-xmark"></i>
+              <X className="w-4 h-4" />
             </button>
           </div>
 
@@ -132,20 +151,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Menu de Navegação */}
           <nav className="p-4 space-y-1.5" id="mainNav">
             <button type="button" onClick={() => onSelectTab('dashboard')} className={navBtnClass('dashboard')}>
-              <i className="fa-solid fa-chart-pie w-5 text-center"></i>
+              <PieChart className="w-4 h-4 shrink-0" />
               <span>Visão Geral</span>
             </button>
             <button type="button" onClick={() => onSelectTab('transactions')} className={navBtnClass('transactions')}>
-              <i className="fa-solid fa-arrow-trend-down w-5 text-center"></i>
+              <TrendingDown className="w-4 h-4 shrink-0" />
               <span>Gastos do dia</span>
             </button>
             <button type="button" onClick={() => onSelectTab('income-entries')} className={navBtnClass('income-entries')}>
-              <i className="fa-solid fa-arrow-trend-up w-5 text-center"></i>
+              <TrendingUp className="w-4 h-4 shrink-0" />
               <span>Entradas do dia</span>
             </button>
             <button type="button" onClick={() => onSelectTab('payables')} className={navBtnClass('payables', true)}>
               <span className="flex items-center gap-3">
-                <i className="fa-solid fa-file-invoice-dollar w-5 text-center"></i>
+                <FileText className="w-4 h-4 shrink-0" />
                 <span>Contas a Pagar</span>
               </span>
               {pendingPayablesCount > 0 && (
@@ -158,25 +177,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
             </button>
             <button type="button" onClick={() => onSelectTab('accounts')} className={navBtnClass('accounts')}>
-              <i className="fa-solid fa-building-columns w-5 text-center"></i>
+              <Landmark className="w-4 h-4 shrink-0" />
               <span>Contas & Cartões</span>
             </button>
             <button type="button" onClick={() => onSelectTab('transfers')} className={navBtnClass('transfers')}>
-              <i className="fa-solid fa-right-left w-5 text-center"></i>
+              <ArrowLeftRight className="w-4 h-4 shrink-0" />
               <span>Transferências</span>
             </button>
             <button type="button" onClick={() => onSelectTab('categories')} className={navBtnClass('categories')}>
-              <i className="fa-solid fa-tags w-5 text-center"></i>
+              <Tags className="w-4 h-4 shrink-0" />
               <span>Categorias</span>
             </button>
             <button type="button" onClick={() => onSelectTab('reports')} className={navBtnClass('reports')}>
-              <i className="fa-solid fa-chart-column w-5 text-center"></i>
+              <BarChart3 className="w-4 h-4 shrink-0" />
               <span>Relatórios</span>
             </button>
             {canManageUsers && (
               <button type="button" onClick={() => onSelectTab('users')} className={navBtnClass('users', true)}>
                 <span className="flex items-center gap-3">
-                  <i className={`fa-solid ${isMasterOwner ? 'fa-building-user' : 'fa-users'} w-5 text-center`}></i>
+                  {isMasterOwner ? <Building2 className="w-4 h-4 shrink-0" /> : <Users className="w-4 h-4 shrink-0" />}
                   <span>{isMasterOwner ? 'Empresas & Acessos' : 'Usuários'}</span>
                 </span>
                 {usersBadgeCount > 0 && (
@@ -187,7 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             )}
             <button type="button" onClick={() => onSelectTab('backup')} className={navBtnClass('backup')}>
-              <i className="fa-solid fa-file-export w-5 text-center"></i>
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
               <span>Exportar & Backup</span>
             </button>
           </nav>
@@ -201,7 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/50 text-xs"
             >
               <p className="font-semibold text-amber-800 dark:text-amber-300 mb-1 flex items-center gap-1.5">
-                <i className="fa-solid fa-flask"></i> Modo Demonstração
+                <FlaskConical className="w-3.5 h-3.5" /> Modo Demonstração
               </p>
               <p className="text-amber-700/90 dark:text-amber-400/80 mb-2 leading-relaxed">
                 Dados fictícios carregados para teste.
@@ -259,7 +278,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 title="Sair da conta"
                 className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors shrink-0"
               >
-                <i className="fa-solid fa-right-from-bracket text-xs"></i>
+                <LogOut className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
@@ -268,7 +287,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500"></span> Nuvem Sincronizada
             </span>
-            <span>v3.0</span>
+            <span>{APP_BRAND.version}</span>
           </div>
         </div>
       </aside>

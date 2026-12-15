@@ -1,4 +1,5 @@
 import { Account, Category, CompanyRole, CreditCard, Transaction } from '../types';
+import { BOOTSTRAP_MASTER_EMAIL, isBootstrapMasterEmail } from '../config/platform';
 import { generateId, toISODate } from './finance';
 
 export const VALIDATION_LIMITS = {
@@ -7,7 +8,7 @@ export const VALIDATION_LIMITS = {
   OPTIONAL_ID_REGEX: /^(|[a-zA-Z0-9_-]+)$/,
   COLOR_REGEX: /^#[0-9a-fA-F]{6}$/,
   ISO_DATE_REGEX: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
-  ICON_REGEX: /^fa-[a-z0-9-]+$/,
+  ICON_REGEX: /^[a-z0-9-]+$/,
   PIN_HASH_REGEX: /^(|[a-f0-9]{64})$/,
   PROFILE_NAME_MAX: 60,
   EMAIL_MAX: 128,
@@ -27,7 +28,7 @@ export const VALIDATION_LIMITS = {
   MIN_BALANCE: -999999999,
 } as const;
 
-export const MASTER_OWNER_EMAIL = 'fernandobatistasena@gmail.com';
+export const MASTER_OWNER_EMAIL = BOOTSTRAP_MASTER_EMAIL;
 
 export function normalizeEmail(raw: unknown): string {
   return String(raw || '').trim().toLowerCase();
@@ -39,7 +40,7 @@ export function isValidEmailFormat(raw: unknown): boolean {
 }
 
 export function isMasterOwnerEmail(email?: string | null): boolean {
-  return normalizeEmail(email) === MASTER_OWNER_EMAIL;
+  return isBootstrapMasterEmail(email);
 }
 
 export function sanitizePhone(raw: unknown): string {
@@ -89,9 +90,10 @@ export function sanitizeColor(raw: unknown, fallback = '#6366f1'): string {
   return fallback;
 }
 
-export function sanitizeIcon(raw: unknown, fallback = 'fa-tag'): string {
+export function sanitizeIcon(raw: unknown, fallback = 'tag'): string {
   const tokens = String(raw || '')
     .trim()
+    .toLowerCase()
     .split(/\s+/)
     .filter((t) => VALIDATION_LIMITS.ICON_REGEX.test(t) && t !== 'fa-solid' && t !== 'fa-regular' && t !== 'fa-brands');
   const candidate = (tokens[0] || fallback).slice(0, VALIDATION_LIMITS.CATEGORY_ICON_MAX);
@@ -117,6 +119,7 @@ export interface CloudAccountPayload {
   initialBalance: number;
   pixKey: string;
   color: string;
+  archived: boolean;
 }
 
 export interface CloudCardPayload {
@@ -127,6 +130,7 @@ export interface CloudCardPayload {
   closingDay: number;
   dueDay: number;
   color: string;
+  archived: boolean;
 }
 
 export interface CloudCategoryPayload {
@@ -136,6 +140,7 @@ export interface CloudCategoryPayload {
   type: 'expense' | 'income';
   icon: string;
   color: string;
+  archived: boolean;
 }
 
 export interface CloudTransactionPayload {
@@ -178,6 +183,7 @@ export function sanitizeAccountForCloud(account: Account, ownerId: string): Clou
     ),
     pixKey: String(account.pixKey || '').trim().slice(0, VALIDATION_LIMITS.PIX_KEY_MAX),
     color: sanitizeColor(account.color, '#4f46e5'),
+    archived: !!account.archived,
   };
 }
 
@@ -190,6 +196,7 @@ export function sanitizeCardForCloud(card: CreditCard, ownerId: string): CloudCa
     closingDay: Math.round(clampNumber(card.closingDay, 1, 31, 10)),
     dueDay: Math.round(clampNumber(card.dueDay, 1, 31, 15)),
     color: sanitizeColor(card.color, '#7c3aed'),
+    archived: !!card.archived,
   };
 }
 
@@ -199,8 +206,9 @@ export function sanitizeCategoryForCloud(category: Category, ownerId: string): C
     ownerId,
     name: (String(category.name || 'Geral').trim() || 'Geral').slice(0, VALIDATION_LIMITS.CATEGORY_NAME_MAX),
     type: category.type === 'income' ? 'income' : 'expense',
-    icon: sanitizeIcon(category.icon, 'fa-tag'),
+    icon: sanitizeIcon(category.icon, 'tag'),
     color: sanitizeColor(category.color, '#6366f1'),
+    archived: !!category.archived,
   };
 }
 
@@ -234,6 +242,38 @@ export function sanitizeTransactionForCloud(tx: Transaction, ownerId: string): C
     createdByName: String(tx.createdByName || '')
       .trim()
       .slice(0, VALIDATION_LIMITS.PROFILE_NAME_MAX),
+  };
+}
+
+export interface CloudPlatformAdminPayload {
+  email: string;
+  label: string;
+  active: boolean;
+  addedByUid: string;
+  addedByEmail: string;
+}
+
+export function sanitizePlatformAdminForCloud(
+  rawEmail: string,
+  label: string,
+  active: boolean,
+  addedByUid: string,
+  addedByEmail: string
+): CloudPlatformAdminPayload {
+  const email = normalizeEmail(rawEmail).slice(0, VALIDATION_LIMITS.EMAIL_MAX);
+  if (!isValidEmailFormat(email)) {
+    throw new Error('Informe um e-mail Gmail válido.');
+  }
+  const actorEmail = normalizeEmail(addedByEmail).slice(0, VALIDATION_LIMITS.EMAIL_MAX);
+  if (!isValidEmailFormat(actorEmail)) {
+    throw new Error('E-mail do administrador inválido.');
+  }
+  return {
+    email,
+    label: String(label || '').trim().slice(0, VALIDATION_LIMITS.EMAIL_LABEL_MAX),
+    active: !!active,
+    addedByUid: sanitizeId(addedByUid, 'uid'),
+    addedByEmail: actorEmail,
   };
 }
 

@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { ArrowRight, Loader2, Moon, Sun } from 'lucide-react';
+import { APP_BRAND } from '../config/platform';
 import { CompanyRole } from '../types';
 import { formatPhoneInput, isValidPhone, VALIDATION_LIMITS } from '../utils/validation';
 
@@ -67,7 +69,7 @@ export const WelcomeOnboardingScreen: React.FC<WelcomeOnboardingScreenProps> = (
         onClick={onToggleTheme}
         className="absolute top-5 right-5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-xs transition-colors"
       >
-        <i className={`fa-solid ${isDark ? 'fa-sun' : 'fa-moon'}`}></i>
+        {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
       </button>
 
       <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xl p-8 space-y-6">
@@ -75,13 +77,13 @@ export const WelcomeOnboardingScreen: React.FC<WelcomeOnboardingScreenProps> = (
           <div className="w-24 h-24 rounded-3xl bg-white border border-slate-200/80 dark:border-slate-700/70 shadow-sm overflow-hidden flex items-center justify-center">
             <img
               src={logoUrl}
-              alt="3K Finance"
+              alt={APP_BRAND.name}
               className="w-full h-full object-cover origin-center scale-[1.45]"
             />
           </div>
           <div className="space-y-1">
             <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-              Boas-vindas ao 3K Finance!
+              Boas-vindas ao {APP_BRAND.name}!
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               {isNewSelfOnboard
@@ -175,13 +177,13 @@ export const WelcomeOnboardingScreen: React.FC<WelcomeOnboardingScreenProps> = (
           >
             {isSaving ? (
               <>
-                <i className="fa-solid fa-spinner fa-spin"></i>
+                <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Preparando seu ambiente...</span>
               </>
             ) : (
               <>
                 <span>Acessar Meu Ambiente</span>
-                <i className="fa-solid fa-arrow-right"></i>
+                <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>

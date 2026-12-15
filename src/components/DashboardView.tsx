@@ -1,5 +1,16 @@
 import React, { useEffect, useRef } from 'react';
 import { Chart, registerables } from 'chart.js';
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Bell,
+  CreditCard as CreditCardIcon,
+  Landmark,
+  PieChart,
+  Scale,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
 import { AppState, TabName } from '../types';
 import {
   formatBRL,
@@ -11,6 +22,7 @@ import {
   MONTH_NAMES_SHORT,
   toISODate,
 } from '../utils/finance';
+import { CategoryIcon } from './Icons';
 
 Chart.register(...registerables);
 
@@ -39,6 +51,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     (sum, acc) => sum + getAccountCurrentBalance(acc.id, appState.accounts, appState.transactions),
     0
   );
+
+  const visibleDashboardAccounts = appState.accounts.filter((acc) => {
+    if (!acc.archived) return true;
+    return Math.abs(getAccountCurrentBalance(acc.id, appState.accounts, appState.transactions)) > 0.009;
+  });
 
   let incomePaid = 0;
   let incomePending = 0;
@@ -255,7 +272,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                <i className="fa-solid fa-bell"></i>
+                <Bell className="w-4 h-4" />
               </div>
               <div>
                 <h3 className="text-xs font-bold text-amber-900 dark:text-amber-200">
@@ -286,20 +303,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Saldo Total Contas</span>
             <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <i className="fa-solid fa-landmark"></i>
+              <Landmark className="w-4 h-4" />
             </div>
           </div>
           <p id="kpiTotalBalance" className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
             {formatBRL(totalAccountsBalance)}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">Soma de todas as contas ativas</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">Soma de todas as contas</p>
         </div>
 
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Receitas do Mês</span>
             <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <i className="fa-solid fa-arrow-trend-up"></i>
+              <TrendingUp className="w-4 h-4" />
             </div>
           </div>
           <p id="kpiMonthIncome" className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight">
@@ -314,7 +331,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Despesas do Mês</span>
             <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
-              <i className="fa-solid fa-arrow-trend-down"></i>
+              <TrendingDown className="w-4 h-4" />
             </div>
           </div>
           <p id="kpiMonthExpense" className="text-2xl font-extrabold text-rose-600 dark:text-rose-400 tracking-tight">
@@ -329,7 +346,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Balanço Mensal</span>
             <div className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center">
-              <i className="fa-solid fa-scale-balanced"></i>
+              <Scale className="w-4 h-4" />
             </div>
           </div>
           <p
@@ -379,7 +396,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="relative flex-1 min-h-[260px] flex items-center justify-center">
             {catEntries.length === 0 ? (
               <div id="emptyCategoryChartMsg" className="text-center text-sm text-slate-400">
-                <i className="fa-solid fa-chart-pie text-3xl mb-2 opacity-40 block"></i>
+                <PieChart className="w-8 h-8 mb-2 opacity-40 mx-auto" />
                 Nenhuma despesa registrada neste mês.
               </div>
             ) : (
@@ -397,9 +414,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onSwitchTab('transactions')}
-              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
             >
-              Ver todos <i className="fa-solid fa-arrow-right ml-1"></i>
+              Ver todos <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
           <div id="recentTransactionsList" className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -413,8 +430,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   return (
                     <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-sky-600 text-white shrink-0 text-xs">
-                          <i className="fa-solid fa-right-left"></i>
+                        <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-sky-600 text-white shrink-0">
+                          <ArrowLeftRight className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">{tx.description}</p>
@@ -435,7 +452,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                 const cat = appState.categories.find((c) => c.id === tx.categoryId) || {
                   name: 'Geral',
-                  icon: 'fa-tag',
+                  icon: 'tag',
                   color: '#64748b',
                 };
                 const sourceName = getTargetName(tx, appState.accounts, appState.cards);
@@ -444,10 +461,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 text-xs"
+                        className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0"
                         style={{ backgroundColor: cat.color }}
                       >
-                        <i className={`fa-solid ${cat.icon}`}></i>
+                        <CategoryIcon icon={cat.icon} className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">{tx.description}</p>
@@ -494,10 +511,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </div>
             <div id="dashboardAccountsList" className="space-y-2.5">
-              {appState.accounts.length === 0 ? (
+              {visibleDashboardAccounts.length === 0 ? (
                 <p className="text-xs text-slate-400">Nenhuma conta cadastrada.</p>
               ) : (
-                appState.accounts.map((acc) => {
+                visibleDashboardAccounts.map((acc) => {
                   const bal = getAccountCurrentBalance(acc.id, appState.accounts, appState.transactions);
                   return (
                     <div
@@ -507,7 +524,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: acc.color }}></span>
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{acc.name}</p>
+                          <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {acc.name}
+                            {acc.archived ? ' (Arquivada)' : ''}
+                          </p>
                           <p className="text-[10px] text-slate-400">{acc.type}</p>
                         </div>
                       </div>
@@ -543,7 +563,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div key={card.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                          <i className="fa-solid fa-credit-card" style={{ color: card.color }}></i> {card.name}
+                          <CreditCardIcon className="w-3.5 h-3.5 shrink-0" style={{ color: card.color }} /> {card.name}
                         </span>
                         <span className="text-xs font-extrabold text-violet-600 dark:text-violet-400">
                           {formatBRL(stats.monthInvoiceTotal)}
@@ -565,7 +585,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
           </div>
-
         </div>
       </div>
     </section>

@@ -1,4 +1,6 @@
 import React from 'react';
+import { ChevronLeft, ChevronRight, Layers, Menu, Moon, Plus, Sun } from 'lucide-react';
+import { APP_BRAND } from '../config/platform';
 import { TabName } from '../types';
 import { MONTH_NAMES_SHORT } from '../utils/finance';
 
@@ -70,7 +72,7 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={onOpenMobileSidebar}
           className="lg:hidden p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
-          <i className="fa-solid fa-bars text-lg"></i>
+          <Menu className="w-5 h-5" />
         </button>
         <div className="min-w-0 flex items-center gap-2.5">
           <h1 id="pageTitle" className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">
@@ -78,11 +80,11 @@ export const Header: React.FC<HeaderProps> = ({
               ? isMasterOwner
                 ? 'Empresas & Acessos'
                 : 'Usuários da Empresa'
-              : TAB_TITLES[currentTab] || '3K Finance'}
+              : TAB_TITLES[currentTab] || APP_BRAND.name}
           </h1>
           {activeSystemName && currentTab !== 'users' && (
             <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-xs font-semibold shrink-0">
-              <i className="fa-solid fa-layer-group text-[11px]"></i>
+              <Layers className="w-3.5 h-3.5" />
               {activeSystemName}
             </span>
           )}
@@ -98,7 +100,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onPrevMonth}
             className="p-1.5 sm:px-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 transition-colors"
           >
-            <i className="fa-solid fa-chevron-left text-xs"></i>
+            <ChevronLeft className="w-3.5 h-3.5" />
           </button>
           <select
             id="globalMonthSelect"
@@ -133,7 +135,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onNextMonth}
             className="p-1.5 sm:px-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 transition-colors"
           >
-            <i className="fa-solid fa-chevron-right text-xs"></i>
+            <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -150,7 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
                 : 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/25'
             } active:scale-[0.99] text-white text-xs sm:text-sm font-semibold px-3 sm:px-4 py-2.5 rounded-xl shadow-sm transition-all`}
           >
-            <i className="fa-solid fa-plus"></i>
+            <Plus className="w-4 h-4" />
             <span id="quickAddTxBtnText" className="hidden sm:inline">
               {isTransferTab ? 'Nova Transferência' : isIncomeTab ? 'Nova Entrada' : 'Novo Gasto'}
             </span>
@@ -164,7 +166,7 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={onToggleTheme}
           className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-amber-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
         >
-          <i id="themeIcon" className={`fa-solid ${isDark ? 'fa-sun' : 'fa-moon'}`}></i>
+          {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
       </div>
     </header>

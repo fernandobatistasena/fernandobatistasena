@@ -1,5 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Chart, registerables } from 'chart.js';
+import {
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  CreditCard as CreditCardIcon,
+  FileSpreadsheet,
+  FileText,
+  Landmark,
+  Printer,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
+import { APP_BRAND } from '../config/platform';
 import { AppState } from '../types';
 import {
   buildClampedISODate,
@@ -12,6 +26,7 @@ import {
   MONTH_NAMES_SHORT,
   toISODate,
 } from '../utils/finance';
+import { CategoryIcon } from './Icons';
 
 Chart.register(...registerables);
 
@@ -207,6 +222,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const topExpenses = [...expenses].sort((a, b) => Number(b.amount) - Number(a.amount)).slice(0, 10);
 
+  const xrayAccounts = appState.accounts.filter((acc) => {
+    if (!acc.archived) return true;
+    const hasActivity = scopedTxs.some(
+      (tx) => tx.targetType === 'account' && tx.targetId === acc.id && (includeTransfers || !tx.isTransfer)
+    );
+    const curBal = getAccountCurrentBalance(acc.id, appState.accounts, appState.transactions);
+    return hasActivity || Math.abs(curBal) > 0.009;
+  });
+
   useEffect(() => {
     const canvas = trendCanvasRef.current;
     if (!canvas) return;
@@ -322,7 +346,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `dre_3kfinance_${toISODate(new Date())}.csv`;
+    a.download = `dre_${APP_BRAND.storagePrefix}_${toISODate(new Date())}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     onShowToast('Relatório DRE exportado em CSV!');
@@ -344,12 +368,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div className="w-11 h-11 rounded-xl bg-white border border-slate-300 overflow-hidden shrink-0">
             <img
               src={`${import.meta.env.BASE_URL}assets/aistudio/3k_finance_b0c68614.jpeg`}
-              alt="3K Finance"
+              alt={APP_BRAND.name}
               className="w-full h-full object-cover origin-[50%_29%] scale-[2.35]"
             />
           </div>
           <div>
-            <h1 className="text-xl font-extrabold text-slate-900">3K FINANCE — Relatório Financeiro Consolidado</h1>
+            <h1 className="text-xl font-extrabold text-slate-900">
+              {APP_BRAND.name.toUpperCase()} — Relatório Financeiro Consolidado
+            </h1>
             <p id="printReportSubtitle" className="text-xs text-slate-600 mt-0.5">
               Período analisado: {bounds.label}
             </p>
@@ -368,7 +394,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-              <i className="fa-solid fa-chart-column text-indigo-500"></i> Central de Relatórios & DRE
+              <BarChart3 className="w-4 h-4 text-indigo-500" /> Central de Relatórios & DRE
             </h2>
             <p id="reportActiveRangeLabel" className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Período analisado: {bounds.label}
@@ -380,14 +406,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               onClick={handleExportReportCSV}
               className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors"
             >
-              <i className="fa-solid fa-file-csv"></i> Exportar DRE (CSV)
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Exportar DRE (CSV)
             </button>
             <button
               type="button"
               onClick={handlePrintPDF}
               className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors"
             >
-              <i className="fa-solid fa-print"></i> Imprimir / Salvar PDF
+              <Printer className="w-3.5 h-3.5" /> Imprimir / Salvar PDF
             </button>
           </div>
         </div>
@@ -426,6 +452,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               {appState.accounts.map((a) => (
                 <option key={`account:${a.id}`} value={`account:${a.id}`}>
                   Conta: {a.name}
+                  {a.archived ? ' (Arquivada)' : ''}
                 </option>
               ))}
               {appState.cards.map((c) => (
@@ -582,7 +609,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between space-y-4">
           <div>
             <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-              <i className="fa-solid fa-file-invoice-dollar text-amber-500"></i> Saúde de Pagamentos
+              <FileText className="w-4 h-4 text-amber-500" /> Saúde de Pagamentos
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">Situação das despesas no período</p>
           </div>
@@ -590,8 +617,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div id="reportPayablesHealthContainer" className="space-y-3 flex-1 flex flex-col justify-center">
             <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 space-y-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-emerald-800 dark:text-emerald-300">
-                  <i className="fa-solid fa-circle-check mr-1"></i> Pagas ({paidQty})
+                <span className="font-bold text-emerald-800 dark:text-emerald-300 inline-flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Pagas ({paidQty})
                 </span>
                 <span className="font-extrabold text-emerald-700 dark:text-emerald-300">
                   {formatBRL(paidAmt)} ({paidPct}%)
@@ -604,8 +631,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
             <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/20 space-y-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-amber-800 dark:text-amber-300">
-                  <i className="fa-regular fa-clock mr-1"></i> A Vencer ({upcomingQty})
+                <span className="font-bold text-amber-800 dark:text-amber-300 inline-flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" /> A Vencer ({upcomingQty})
                 </span>
                 <span className="font-extrabold text-amber-700 dark:text-amber-300">
                   {formatBRL(upcomingAmt)} ({upcomingPct}%)
@@ -618,8 +645,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
             <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 space-y-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-rose-800 dark:text-rose-300">
-                  <i className="fa-solid fa-triangle-exclamation mr-1"></i> Atrasadas ({overdueQty})
+                <span className="font-bold text-rose-800 dark:text-rose-300 inline-flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5" /> Atrasadas ({overdueQty})
                 </span>
                 <span className="font-extrabold text-rose-700 dark:text-rose-300">
                   {formatBRL(overdueAmt)} ({overduePct}%)
@@ -740,7 +767,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-                <i className="fa-solid fa-arrow-trend-down text-rose-500"></i> Ranking de Despesas por Categoria
+                <TrendingDown className="w-4 h-4 text-rose-500" /> Ranking de Despesas por Categoria
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">Participação percentual e acumulada (Pareto)</p>
             </div>
@@ -755,7 +782,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               sortedExpCats.map(([catId, val]) => {
                 const cat = appState.categories.find((c) => c.id === catId) || {
                   name: 'Sem Categoria',
-                  icon: 'fa-tag',
+                  icon: 'tag',
                   color: '#64748b',
                 };
                 const pct = totalExpense > 0 ? (val / totalExpense) * 100 : 0;
@@ -765,10 +792,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                         <span
-                          className="w-6 h-6 rounded-lg flex items-center justify-center text-white text-[10px]"
+                          className="w-6 h-6 rounded-lg flex items-center justify-center text-white"
                           style={{ backgroundColor: cat.color }}
                         >
-                          <i className={`fa-solid ${cat.icon}`}></i>
+                          <CategoryIcon icon={cat.icon} className="w-3 h-3" />
                         </span>
                         {cat.name}
                       </span>
@@ -796,7 +823,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-                <i className="fa-solid fa-arrow-trend-up text-emerald-500"></i> Ranking de Receitas por Categoria
+                <TrendingUp className="w-4 h-4 text-emerald-500" /> Ranking de Receitas por Categoria
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">Fontes de entrada no período</p>
             </div>
@@ -811,7 +838,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               sortedIncCats.map(([catId, val]) => {
                 const cat = appState.categories.find((c) => c.id === catId) || {
                   name: 'Sem Categoria',
-                  icon: 'fa-tag',
+                  icon: 'tag',
                   color: '#10b981',
                 };
                 const pct = totalIncome > 0 ? (val / totalIncome) * 100 : 0;
@@ -820,10 +847,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                         <span
-                          className="w-6 h-6 rounded-lg flex items-center justify-center text-white text-[10px]"
+                          className="w-6 h-6 rounded-lg flex items-center justify-center text-white"
                           style={{ backgroundColor: cat.color }}
                         >
-                          <i className={`fa-solid ${cat.icon}`}></i>
+                          <CategoryIcon icon={cat.icon} className="w-3 h-3" />
                         </span>
                         {cat.name}
                       </span>
@@ -851,7 +878,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
             <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-              <i className="fa-solid fa-building-columns text-indigo-500"></i> Raio-X por Conta Bancária
+              <Landmark className="w-4 h-4 text-indigo-500" /> Raio-X por Conta Bancária
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">Entradas, saídas no período e saldo atual</p>
           </div>
@@ -866,14 +893,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 </tr>
               </thead>
               <tbody id="reportAccountsXrayBody" className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                {appState.accounts.length === 0 ? (
+                {xrayAccounts.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="py-6 text-center text-slate-400">
                       Nenhuma conta cadastrada.
                     </td>
                   </tr>
                 ) : (
-                  appState.accounts.map((acc) => {
+                  xrayAccounts.map((acc) => {
                     const accTxs = scopedTxs.filter(
                       (tx) => tx.targetType === 'account' && tx.targetId === acc.id && (includeTransfers || !tx.isTransfer)
                     );
@@ -893,6 +920,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             style={{ backgroundColor: acc.color }}
                           ></span>
                           {acc.name}
+                          {acc.archived ? ' (Arquivada)' : ''}
                         </td>
                         <td className="py-3 px-4 text-right font-medium text-emerald-600 dark:text-emerald-400">
                           + {formatBRL(accIn)}
@@ -919,7 +947,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
             <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-              <i className="fa-solid fa-credit-card text-violet-500"></i> Raio-X por Cartão de Crédito
+              <CreditCardIcon className="w-4 h-4 text-violet-500" /> Raio-X por Cartão de Crédito
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Total gasto no período, comprometimento e limite livre
@@ -952,8 +980,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     return (
                       <tr key={card.id} className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40">
                         <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
-                          <i className="fa-solid fa-credit-card mr-1.5" style={{ color: card.color }}></i>
-                          {card.name}
+                          <span className="inline-flex items-center gap-1.5">
+                            <CreditCardIcon className="w-3.5 h-3.5 shrink-0" style={{ color: card.color }} />
+                            <span>{card.name}</span>
+                          </span>
                         </td>
                         <td className="py-3 px-4 text-right font-bold text-violet-600 dark:text-violet-400">
                           {formatBRL(periodSpent)}
@@ -1007,7 +1037,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 topExpenses.map((tx, idx) => {
                   const cat = appState.categories.find((c) => c.id === tx.categoryId) || {
                     name: 'Sem Categoria',
-                    icon: 'fa-tag',
+                    icon: 'tag',
                     color: '#64748b',
                   };
                   return (
@@ -1022,7 +1052,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium"
                           style={{ backgroundColor: `${cat.color}18`, color: cat.color }}
                         >
-                          <i className={`fa-solid ${cat.icon} text-[9px]`}></i> {cat.name}
+                          <CategoryIcon icon={cat.icon} className="w-3 h-3" /> {cat.name}
                         </span>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300">

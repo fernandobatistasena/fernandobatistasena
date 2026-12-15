@@ -1,8 +1,49 @@
 {
   "entities": {
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Platform-level Master administrator stored dynamically in Firestore in addition to the bootstrap owner email.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "label", "active", "addedByUid", "addedByEmail", "createdAt", "updatedAt"]
+    },
     "UserWorkspace": {
       "title": "UserWorkspace",
-      "description": "Root personal workspace document for an authenticated FSena Finance user.",
+      "description": "Root personal workspace document for an authenticated 3K Finance user.",
       "type": "object",
       "properties": {
         "uid": {
@@ -114,6 +155,9 @@
           "maxLength": 20,
           "pattern": "^#[0-9a-fA-F]{6}$"
         },
+        "archived": {
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -162,6 +206,9 @@
           "maxLength": 20,
           "pattern": "^#[0-9a-fA-F]{6}$"
         },
+        "archived": {
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -203,13 +250,16 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 60,
-          "pattern": "^fa-[a-z0-9\\-]+$"
+          "pattern": "^[a-z0-9\\-]+$"
         },
         "color": {
           "type": "string",
           "minLength": 4,
           "maxLength": 20,
           "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "archived": {
+          "type": "boolean"
         },
         "createdAt": {
           "type": "string",
@@ -408,6 +458,10 @@
     }
   },
   "firestore": {
+    "/platform_admins/{emailId}": {
+      "schema": { "$ref": "#/entities/PlatformAdmin" },
+      "description": "Dynamic platform Master administrators managed alongside the bootstrap owner email."
+    },
     "/allowed_emails/{emailId}": {
       "schema": { "$ref": "#/entities/AllowedEmail" },
       "description": "Multi-tenant allowlist mapping each client Gmail to a SharedSystem and role (admin or member)."

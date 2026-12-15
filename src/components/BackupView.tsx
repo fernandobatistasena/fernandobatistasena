@@ -1,5 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { CloudDownload, CloudUpload, Database, Download, FileSpreadsheet, Table } from 'lucide-react';
+import { APP_BRAND } from '../config/platform';
 import { AppState } from '../types';
+import { parseAndValidateBackupJson } from '../utils/backup';
 import {
   formatDateBR,
   getTargetName,
@@ -11,7 +14,7 @@ interface BackupViewProps {
   appState: AppState;
   selectedMonth: number;
   selectedYear: number;
-  onRestoreState: (newState: AppState) => void;
+  onRestoreState: (newState: AppState) => Promise<void>;
   onShowToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -22,6 +25,8 @@ export const BackupView: React.FC<BackupViewProps> = ({
   onRestoreState,
   onShowToast,
 }) => {
+  const [isRestoring, setIsRestoring] = useState(false);
+
   const handleExportCSV = (scope: 'month' | 'all') => {
     const list = (
       scope === 'month'
@@ -52,7 +57,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
       }
 
       const cat = appState.categories.find((c) => c.id === tx.categoryId)?.name || 'Outros';
-      const target = getTargetName(tx, appState.accounts, appState.cards).replace('💳 ', '');
+      const target = getTargetName(tx, appState.accounts, appState.cards);
       const tipo = tx.type === 'income' ? 'Receita' : 'Despesa';
       const status = tx.status === 'paid' ? 'Pago/Recebido' : 'Pendente';
       const valorFormatado = Number(tx.amount).toFixed(2).replace('.', ',');
@@ -72,7 +77,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `3kfinance_${
+    a.download = `${APP_BRAND.storagePrefix}_${
       scope === 'month' ? `${selectedYear}_${String(selectedMonth + 1).padStart(2, '0')}` : 'completo'
     }.csv`;
     a.click();
@@ -85,7 +90,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `backup_3kfinance_${toISODate(new Date())}.json`;
+    a.download = `backup_${APP_BRAND.storagePrefix}_${toISODate(new Date())}.json`;
     a.click();
     URL.revokeObjectURL(url);
     onShowToast('Backup JSON baixado com sucesso!');
@@ -95,24 +100,21 @@ export const BackupView: React.FC<BackupViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
-        const parsed = JSON.parse(String(event.target?.result || ''));
-        if (!parsed.accounts || !parsed.transactions || !parsed.categories) {
-          throw new Error('Estrutura de arquivo inválida.');
-        }
-        onRestoreState({
-          isSeedData: false,
-          accounts: parsed.accounts || [],
-          cards: parsed.cards || [],
-          categories: (parsed.categories || []).map(({ budget: _budget, ...rest }: Record<string, unknown>) => rest),
-          transactions: parsed.transactions || [],
-        });
+        setIsRestoring(true);
+        const validated = parseAndValidateBackupJson(String(event.target?.result || ''));
+        await onRestoreState(validated);
         onShowToast('Backup restaurado com sucesso!');
-      } catch {
-        onShowToast('Falha ao importar JSON: arquivo inválido.', 'error');
+      } catch (err) {
+        onShowToast(
+          err instanceof Error ? err.message : 'Falha ao importar JSON: arquivo inválido.',
+          'error'
+        );
+      } finally {
+        setIsRestoring(false);
+        e.target.value = '';
       }
-      e.target.value = '';
     };
     reader.readAsText(file);
   };
@@ -129,8 +131,8 @@ export const BackupView: React.FC<BackupViewProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between space-y-4">
           <div>
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xl mb-4">
-              <i className="fa-solid fa-file-csv"></i>
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4">
+              <FileSpreadsheet className="w-6 h-6" />
             </div>
             <h3 className="font-bold text-base text-slate-900 dark:text-white">Exportar Planilha (CSV / Excel)</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
@@ -142,42 +144,55 @@ export const BackupView: React.FC<BackupViewProps> = ({
             <button
               type="button"
               onClick={() => handleExportCSV('month')}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
-              <i className="fa-solid fa-download mr-1.5"></i> Exportar Mês Atual
+              <Download className="w-3.5 h-3.5" /> Exportar Mês Atual
             </button>
             <button
               type="button"
               onClick={() => handleExportCSV('all')}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
-              <i className="fa-solid fa-table mr-1.5"></i> Exportar Tudo
+              <Table className="w-3.5 h-3.5" /> Exportar Tudo
             </button>
           </div>
         </div>
 
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between space-y-4">
           <div>
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-xl mb-4">
-              <i className="fa-solid fa-database"></i>
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-4">
+              <Database className="w-6 h-6" />
             </div>
             <h3 className="font-bold text-base text-slate-900 dark:text-white">Backup & Restauração (JSON)</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
               Salve todas as suas contas, cartões, categorias e transações em um arquivo JSON ou restaure um backup
-              anterior.
+              anterior com validação de integridade.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
             <button
               type="button"
+              disabled={isRestoring}
               onClick={handleExportJSON}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
-              <i className="fa-solid fa-cloud-arrow-down mr-1.5"></i> Baixar Backup JSON
+              <CloudDownload className="w-3.5 h-3.5" /> Baixar Backup JSON
             </button>
-            <label className="flex-1 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors text-center cursor-pointer">
-              <i className="fa-solid fa-cloud-arrow-up mr-1.5"></i> Restaurar JSON
-              <input type="file" id="importJsonInput" accept=".json" onChange={handleImportJSON} className="hidden" />
+            <label
+              className={`flex-1 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                isRestoring ? 'opacity-60 pointer-events-none' : ''
+              }`}
+            >
+              <CloudUpload className="w-3.5 h-3.5" />
+              <span>{isRestoring ? 'Restaurando...' : 'Restaurar JSON'}</span>
+              <input
+                type="file"
+                id="importJsonInput"
+                accept=".json"
+                disabled={isRestoring}
+                onChange={handleImportJSON}
+                className="hidden"
+              />
             </label>
           </div>
         </div>

@@ -15,6 +15,7 @@ import {
   DocumentReference,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { isBootstrapMasterEmail } from '../config/platform';
 import {
   Account,
   AccessDeniedReason,
@@ -23,11 +24,17 @@ import {
   Category,
   CompanyRole,
   CreditCard,
+  PlatformAdmin,
   SharedSystem,
   Transaction,
   WorkspaceTarget,
 } from '../types';
 import { generateId } from '../utils/finance';
+import {
+  countAccountRelationships,
+  countCardRelationships,
+  countCategoryRelationships,
+} from '../utils/integrity';
 import { createCleanWorkspaceData, createSeedData } from '../utils/seedData';
 import {
   isMasterOwnerEmail,
@@ -41,6 +48,7 @@ import {
   sanitizeCategoryForCloud,
   sanitizeId,
   sanitizePhone,
+  sanitizePlatformAdminForCloud,
   sanitizeSharedSystemForCloud,
   sanitizeTransactionForCloud,
   VALIDATION_LIMITS,
@@ -103,6 +111,7 @@ function mapDocToAccount(data: Record<string, unknown>, docId: string): Account 
     initialBalance: Number(data.initialBalance) || 0,
     pixKey: String(data.pixKey || ''),
     color: String(data.color || '#4f46e5'),
+    archived: !!data.archived,
   };
 }
 
@@ -114,6 +123,7 @@ function mapDocToCard(data: Record<string, unknown>, docId: string): CreditCard 
     closingDay: Number(data.closingDay) || 10,
     dueDay: Number(data.dueDay) || 15,
     color: String(data.color || '#7c3aed'),
+    archived: !!data.archived,
   };
 }
 
@@ -122,8 +132,9 @@ function mapDocToCategory(data: Record<string, unknown>, docId: string): Categor
     id: String(data.id || docId),
     name: String(data.name || ''),
     type: data.type === 'income' ? 'income' : 'expense',
-    icon: String(data.icon || 'fa-tag'),
+    icon: String(data.icon || 'tag'),
     color: String(data.color || '#6366f1'),
+    archived: !!data.archived,
   };
 }
 
@@ -190,6 +201,29 @@ export async function initializePersonalWorkspaceIfNeeded(
 
   await writeFullWorkspaceCollections(target, initialState, false);
   return !!localFallbackState;
+}
+
+export async function ensureCompanyStarterDataIfEmpty(target: WorkspaceTarget): Promise<boolean> {
+  if (target.collection !== 'systems' || !target.id) return false;
+
+  try {
+    const [accSnap, cardSnap, catSnap, txSnap] = await Promise.all([
+      getDocs(query(workspaceSubCollection(target, 'accounts'), where('ownerId', '==', target.id), limit(1))),
+      getDocs(query(workspaceSubCollection(target, 'cards'), where('ownerId', '==', target.id), limit(1))),
+      getDocs(query(workspaceSubCollection(target, 'categories'), where('ownerId', '==', target.id), limit(1))),
+      getDocs(query(workspaceSubCollection(target, 'transactions'), where('ownerId', '==', target.id), limit(1))),
+    ]);
+
+    if (!accSnap.empty || !cardSnap.empty || !catSnap.empty || !txSnap.empty) {
+      return false;
+    }
+
+    const starterState = createCleanWorkspaceData();
+    await writeFullWorkspaceCollections(target, starterState, true);
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, workspacePath(target));
+  }
 }
 
 async function writeFullWorkspaceCollections(
@@ -379,6 +413,7 @@ export async function saveAccountToCloud(
         initialBalance: clean.initialBalance,
         pixKey: clean.pixKey,
         color: clean.color,
+        archived: clean.archived,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -393,8 +428,43 @@ export async function saveAccountToCloud(
   }
 }
 
+export async function setAccountArchivedInCloud(
+  target: WorkspaceTarget,
+  accountId: string,
+  archived: boolean
+): Promise<void> {
+  const cleanId = sanitizeId(accountId, 'acc');
+  const path = `${subcollectionPath(target, 'accounts')}/${cleanId}`;
+  try {
+    await updateDoc(workspaceSubDoc(target, 'accounts', cleanId), {
+      archived: !!archived,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+async function fetchWorkspaceTransactionsForIntegrityCheck(target: WorkspaceTarget): Promise<Transaction[]> {
+  const path = subcollectionPath(target, 'transactions');
+  try {
+    const snap = await getDocs(query(workspaceSubCollection(target, 'transactions'), where('ownerId', '==', target.id)));
+    return snap.docs.map((d) => mapDocToTransaction(d.data(), d.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
 export async function deleteAccountFromCloud(target: WorkspaceTarget, accountId: string): Promise<void> {
   const cleanId = sanitizeId(accountId, 'acc');
+  const existingTxs = await fetchWorkspaceTransactionsForIntegrityCheck(target);
+  const linkedCount = countAccountRelationships(cleanId, existingTxs);
+  if (linkedCount > 0) {
+    throw new Error(
+      `Exclusão bloqueada: esta conta possui ${linkedCount} lançamento(s) vinculado(s) no banco de dados.`
+    );
+  }
+
   const path = `${subcollectionPath(target, 'accounts')}/${cleanId}`;
   try {
     await commitBatchOps([(b) => b.delete(workspaceSubDoc(target, 'accounts', cleanId))], OperationType.DELETE, path);
@@ -420,6 +490,7 @@ export async function saveCardToCloud(
         closingDay: clean.closingDay,
         dueDay: clean.dueDay,
         color: clean.color,
+        archived: clean.archived,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -434,8 +505,33 @@ export async function saveCardToCloud(
   }
 }
 
+export async function setCardArchivedInCloud(
+  target: WorkspaceTarget,
+  cardId: string,
+  archived: boolean
+): Promise<void> {
+  const cleanId = sanitizeId(cardId, 'card');
+  const path = `${subcollectionPath(target, 'cards')}/${cleanId}`;
+  try {
+    await updateDoc(workspaceSubDoc(target, 'cards', cleanId), {
+      archived: !!archived,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteCardFromCloud(target: WorkspaceTarget, cardId: string): Promise<void> {
   const cleanId = sanitizeId(cardId, 'card');
+  const existingTxs = await fetchWorkspaceTransactionsForIntegrityCheck(target);
+  const linkedCount = countCardRelationships(cleanId, existingTxs);
+  if (linkedCount > 0) {
+    throw new Error(
+      `Exclusão bloqueada: este cartão possui ${linkedCount} lançamento(s) vinculado(s) no banco de dados.`
+    );
+  }
+
   const path = `${subcollectionPath(target, 'cards')}/${cleanId}`;
   try {
     await commitBatchOps([(b) => b.delete(workspaceSubDoc(target, 'cards', cleanId))], OperationType.DELETE, path);
@@ -460,6 +556,7 @@ export async function saveCategoryToCloud(
         type: clean.type,
         icon: clean.icon,
         color: clean.color,
+        archived: clean.archived,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -474,8 +571,33 @@ export async function saveCategoryToCloud(
   }
 }
 
+export async function setCategoryArchivedInCloud(
+  target: WorkspaceTarget,
+  categoryId: string,
+  archived: boolean
+): Promise<void> {
+  const cleanId = sanitizeId(categoryId, 'cat');
+  const path = `${subcollectionPath(target, 'categories')}/${cleanId}`;
+  try {
+    await updateDoc(workspaceSubDoc(target, 'categories', cleanId), {
+      archived: !!archived,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteCategoryFromCloud(target: WorkspaceTarget, categoryId: string): Promise<void> {
   const cleanId = sanitizeId(categoryId, 'cat');
+  const existingTxs = await fetchWorkspaceTransactionsForIntegrityCheck(target);
+  const linkedCount = countCategoryRelationships(cleanId, existingTxs);
+  if (linkedCount > 0) {
+    throw new Error(
+      `Exclusão bloqueada: esta categoria possui ${linkedCount} lançamento(s) vinculado(s) no banco de dados.`
+    );
+  }
+
   const path = `${subcollectionPath(target, 'categories')}/${cleanId}`;
   try {
     await commitBatchOps([(b) => b.delete(workspaceSubDoc(target, 'categories', cleanId))], OperationType.DELETE, path);
@@ -661,8 +783,107 @@ export async function replaceWorkspaceInCloud(
 }
 
 // ======================================================
-// Access Control (Allowed Emails) & Shared Systems
+// Platform Admins & Access Control (Allowed Emails)
 // ======================================================
+
+function mapDocToPlatformAdmin(data: Record<string, unknown>, docId: string): PlatformAdmin {
+  return {
+    email: normalizeEmail(data.email || docId),
+    label: String(data.label || ''),
+    active: data.active === true,
+    addedByUid: String(data.addedByUid || ''),
+    addedByEmail: normalizeEmail(data.addedByEmail || MASTER_OWNER_EMAIL),
+  };
+}
+
+export async function ensureBootstrapPlatformAdminInCloud(
+  uid: string,
+  email: string,
+  displayName?: string | null
+): Promise<void> {
+  const normalized = normalizeEmail(email);
+  if (!isBootstrapMasterEmail(normalized)) return;
+
+  const path = `platform_admins/${normalized}`;
+  const ref = doc(db, 'platform_admins', normalized);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) return;
+    const clean = sanitizePlatformAdminForCloud(
+      normalized,
+      String(displayName || 'Proprietário Master').trim() || 'Proprietário Master',
+      true,
+      uid,
+      normalized
+    );
+    await setDoc(ref, {
+      ...clean,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribePlatformAdmins(onChange: (items: PlatformAdmin[]) => void): () => void {
+  const q = query(collection(db, 'platform_admins'), limit(100));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => mapDocToPlatformAdmin(d.data(), d.id))
+        .sort((a, b) => a.email.localeCompare(b.email));
+      onChange(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'platform_admins');
+    }
+  );
+}
+
+export async function savePlatformAdminToCloud(
+  uid: string,
+  actorEmail: string,
+  rawEmail: string,
+  label: string,
+  active: boolean,
+  isEdit: boolean
+): Promise<void> {
+  const clean = sanitizePlatformAdminForCloud(rawEmail, label, active, uid, actorEmail);
+  const path = `platform_admins/${clean.email}`;
+  const ref = doc(db, 'platform_admins', clean.email);
+
+  try {
+    if (isEdit) {
+      await updateDoc(ref, {
+        label: clean.label,
+        active: clean.active,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deletePlatformAdminFromCloud(rawEmail: string): Promise<void> {
+  const normalized = normalizeEmail(rawEmail);
+  if (!isValidEmailFormat(normalized) || isBootstrapMasterEmail(normalized)) return;
+  const path = `platform_admins/${normalized}`;
+  try {
+    await deleteDoc(doc(db, 'platform_admins', normalized));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
 
 export type EmailAccessCheckResult =
   | {
@@ -699,6 +920,24 @@ export async function checkUserEmailAccess(
   }
   if (!isValidEmailFormat(normalized)) {
     return { allowed: false, reason: 'not-listed' };
+  }
+
+  try {
+    const adminSnap = await getDoc(doc(db, 'platform_admins', normalized));
+    if (adminSnap.exists() && adminSnap.data().active === true) {
+      return {
+        allowed: true,
+        isNewSelfOnboard: false,
+        systemId: '',
+        role: 'master',
+        systemName: null,
+        label: String(adminSnap.data().label || ''),
+        phone: '',
+        onboardingCompleted: true,
+      };
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `platform_admins/${normalized}`);
   }
 
   const path = `allowed_emails/${normalized}`;
@@ -974,9 +1213,25 @@ export async function deleteAllowedEmailFromCloud(rawEmail: string): Promise<voi
   const normalized = normalizeEmail(rawEmail);
   if (!isValidEmailFormat(normalized)) return;
   const path = `allowed_emails/${normalized}`;
+  const ref = doc(db, 'allowed_emails', normalized);
   try {
-    await deleteDoc(doc(db, 'allowed_emails', normalized));
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const data = snap.data();
+      const systemId = data.systemId ? String(data.systemId) : '';
+      const role = data.role === 'admin' ? 'admin' : 'member';
+      const onboardingCompleted = data.onboardingCompleted === true;
+      if (systemId && (role === 'admin' || onboardingCompleted)) {
+        throw new Error(
+          'Exclusão bloqueada: este usuário possui vínculo ativo com uma empresa. Use "Bloquear" ou desvincule primeiro.'
+        );
+      }
+    }
+    await deleteDoc(ref);
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Exclusão bloqueada:')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
@@ -1067,24 +1322,36 @@ export async function toggleSharedSystemActiveInCloud(systemId: string, active: 
   }
 }
 
+export async function getSharedSystemMovementCountInCloud(systemId: string): Promise<number> {
+  const cleanId = sanitizeId(systemId, 'sys');
+  const target: WorkspaceTarget = { collection: 'systems', id: cleanId };
+  try {
+    const [txSnap, cardSnap] = await Promise.all([
+      getDocs(query(workspaceSubCollection(target, 'transactions'), where('ownerId', '==', cleanId), limit(1))),
+      getDocs(query(workspaceSubCollection(target, 'cards'), where('ownerId', '==', cleanId), limit(1))),
+    ]);
+    return txSnap.size + cardSnap.size;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, workspacePath(target));
+  }
+}
+
 export async function deleteSharedSystemInCloud(
   systemId: string,
-  linkedEmails: AllowedEmail[]
+  _linkedEmails: AllowedEmail[]
 ): Promise<void> {
   const cleanId = sanitizeId(systemId, 'sys');
   const target: WorkspaceTarget = { collection: 'systems', id: cleanId };
 
-  if (linkedEmails.length > 0) {
-    const ops = linkedEmails.map((entry) => {
-      const ref = doc(db, 'allowed_emails', entry.email);
-      return (batch: ReturnType<typeof writeBatch>) =>
-        batch.update(ref, {
-          systemId: '',
-          role: 'member',
-          updatedAt: serverTimestamp(),
-        });
-    });
-    await commitBatchOps(ops, OperationType.UPDATE, 'allowed_emails');
+  const [emailSnap, movementCount] = await Promise.all([
+    getDocs(query(collection(db, 'allowed_emails'), where('systemId', '==', cleanId), limit(1))),
+    getSharedSystemMovementCountInCloud(cleanId),
+  ]);
+
+  if (!emailSnap.empty || movementCount > 0) {
+    throw new Error(
+      'Exclusão bloqueada: esta empresa possui usuários ou movimentações vinculadas. Use "Suspender" para bloquear o acesso.'
+    );
   }
 
   await deleteAllDocsInSubcollections(target, ['accounts', 'cards', 'categories', 'transactions']);
@@ -1096,4 +1363,3 @@ export async function deleteSharedSystemInCloud(
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
-

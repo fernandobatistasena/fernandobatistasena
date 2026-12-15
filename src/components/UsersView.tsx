@@ -1,6 +1,22 @@
 import React, { useMemo, useState } from 'react';
-import { AllowedEmail, CompanyRole, SharedSystem } from '../types';
-import { isMasterOwnerEmail, isValidEmailFormat, normalizeEmail } from '../utils/validation';
+import {
+  Ban,
+  Building2,
+  CheckCircle2,
+  Crown,
+  Loader2,
+  MailCheck,
+  Pencil,
+  Plus,
+  Shield,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { AllowedEmail, CompanyRole, PlatformAdmin, SharedSystem } from '../types';
+import { isBootstrapMasterEmail } from '../config/platform';
+import { isValidEmailFormat, normalizeEmail } from '../utils/validation';
 
 interface UsersViewProps {
   isMasterOwner: boolean;
@@ -10,6 +26,7 @@ interface UsersViewProps {
   activeSystemId: string;
   currentCompanyName: string | null;
   allowedEmails: AllowedEmail[];
+  platformAdmins?: PlatformAdmin[];
   onCreateSystem: (name: string, adminEmail?: string, adminLabel?: string) => Promise<SharedSystem | null>;
   onRenameSystem: (systemId: string, name: string) => Promise<boolean>;
   onToggleSystemActive: (system: SharedSystem) => Promise<void>;
@@ -25,6 +42,9 @@ interface UsersViewProps {
   onUpdateAllowedEmailRole: (entry: AllowedEmail, role: CompanyRole) => Promise<void>;
   onToggleAllowedEmail: (entry: AllowedEmail) => Promise<void>;
   onDeleteAllowedEmail: (entry: AllowedEmail) => Promise<void>;
+  onAddPlatformAdmin?: (email: string, label: string) => Promise<boolean>;
+  onTogglePlatformAdmin?: (admin: PlatformAdmin) => Promise<void>;
+  onDeletePlatformAdmin?: (admin: PlatformAdmin) => Promise<void>;
 }
 
 export const UsersView: React.FC<UsersViewProps> = ({
@@ -35,6 +55,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
   activeSystemId,
   currentCompanyName,
   allowedEmails,
+  platformAdmins = [],
   onCreateSystem,
   onRenameSystem,
   onToggleSystemActive,
@@ -45,6 +66,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
   onUpdateAllowedEmailRole,
   onToggleAllowedEmail,
   onDeleteAllowedEmail,
+  onAddPlatformAdmin,
+  onTogglePlatformAdmin,
+  onDeletePlatformAdmin,
 }) => {
   // Master: Create company form state
   const [newSystemName, setNewSystemName] = useState('');
@@ -66,7 +90,20 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const [emailError, setEmailError] = useState<string | null>(null);
   const [isSavingEmail, setIsSavingEmail] = useState(false);
 
+  // Master: Platform Admins form state
+  const [newMasterEmail, setNewMasterEmail] = useState('');
+  const [newMasterLabel, setNewMasterLabel] = useState('');
+  const [masterError, setMasterError] = useState<string | null>(null);
+  const [isSavingMaster, setIsSavingMaster] = useState(false);
+
   const normalizedCurrentUser = normalizeEmail(userEmail);
+
+  const isAnyPlatformAdminEmail = (candidateEmail: string): boolean => {
+    const clean = normalizeEmail(candidateEmail);
+    if (!clean) return false;
+    if (isBootstrapMasterEmail(clean)) return true;
+    return platformAdmins.some((admin) => admin.email === clean);
+  };
 
   const filteredMasterEmails = useMemo(() => {
     if (companyFilterId === 'all') return allowedEmails;
@@ -92,8 +129,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
         setSystemError('Digite um e-mail Gmail válido para o administrador principal.');
         return;
       }
-      if (isMasterOwnerEmail(cleanAdminEmail)) {
-        setSystemError('O e-mail Master não deve ser cadastrado como administrador de cliente.');
+      if (isAnyPlatformAdminEmail(cleanAdminEmail)) {
+        setSystemError('Um e-mail Master da plataforma não deve ser cadastrado como administrador de cliente.');
         return;
       }
     }
@@ -132,10 +169,10 @@ export const UsersView: React.FC<UsersViewProps> = ({
       return;
     }
 
-    if (isMasterOwnerEmail(cleanEmail)) {
+    if (isAnyPlatformAdminEmail(cleanEmail)) {
       setEmailError(
         isMasterOwner
-          ? 'O e-mail Master já possui acesso permanente e invisível a tudo.'
+          ? 'Este e-mail já é Master da plataforma e possui acesso permanente.'
           : 'Este e-mail não está disponível para vínculo nesta empresa.'
       );
       return;
@@ -169,6 +206,36 @@ export const UsersView: React.FC<UsersViewProps> = ({
     }
   };
 
+  const handleSubmitMasterAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddPlatformAdmin) return;
+    const clean = normalizeEmail(newMasterEmail);
+    if (!isValidEmailFormat(clean)) {
+      setMasterError('Digite um e-mail Gmail válido.');
+      return;
+    }
+    if (isBootstrapMasterEmail(clean)) {
+      setMasterError('O proprietário bootstrap já é Master permanente.');
+      return;
+    }
+    if (allowedEmails.some((entry) => entry.email === clean)) {
+      setMasterError('Este e-mail já está vinculado como usuário de uma empresa. Remova-o da lista de clientes primeiro.');
+      return;
+    }
+
+    setMasterError(null);
+    setIsSavingMaster(true);
+    try {
+      const ok = await onAddPlatformAdmin(clean, newMasterLabel.trim());
+      if (ok) {
+        setNewMasterEmail('');
+        setNewMasterLabel('');
+      }
+    } finally {
+      setIsSavingMaster(false);
+    }
+  };
+
   const getSystemName = (systemId: string) => {
     if (!systemId) return 'Individual (ambiente próprio)';
     return sharedSystems.find((s) => s.id === systemId)?.name || 'Empresa removida';
@@ -195,7 +262,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <i className="fa-solid fa-users"></i>
+                <Users className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -242,7 +309,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 disabled={isSavingEmail}
                 className="w-full h-full px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
               >
-                <i className={`fa-solid ${isSavingEmail ? 'fa-spinner fa-spin' : 'fa-user-plus'}`}></i>
+                {isSavingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
                 <span>Adicionar Usuário</span>
               </button>
             </div>
@@ -268,15 +335,13 @@ export const UsersView: React.FC<UsersViewProps> = ({
                     className="px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white dark:bg-slate-900"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <i
-                        className={`fa-solid ${
-                          isAdmin
-                            ? 'fa-user-shield text-indigo-500'
-                            : entry.active
-                            ? 'fa-circle-check text-emerald-500'
-                            : 'fa-ban text-rose-500'
-                        } text-xs shrink-0`}
-                      ></i>
+                      {isAdmin ? (
+                        <Shield className="w-4 h-4 text-indigo-500 shrink-0" />
+                      ) : entry.active ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      ) : (
+                        <Ban className="w-4 h-4 text-rose-500 shrink-0" />
+                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
@@ -328,14 +393,26 @@ export const UsersView: React.FC<UsersViewProps> = ({
                           {entry.active ? 'Bloquear' : 'Liberar'}
                         </button>
 
-                        <button
-                          type="button"
-                          title="Remover usuário"
-                          onClick={() => void onDeleteAllowedEmail(entry)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
-                        >
-                          <i className="fa-solid fa-trash text-xs"></i>
-                        </button>
+                        {entry.systemId && entry.onboardingCompleted ? (
+                          <button
+                            type="button"
+                            aria-disabled="true"
+                            title="Exclusão bloqueada: usuário com vínculo ativo. Use Bloquear."
+                            onClick={() => void onDeleteAllowedEmail(entry)}
+                            className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 cursor-not-allowed"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            title="Remover usuário"
+                            onClick={() => void onDeleteAllowedEmail(entry)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -351,6 +428,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
   // ============================================================================
   // VISÃO MASTER (DESENVOLVEDOR / PROPRIETÁRIO DA PLATAFORMA)
   // ============================================================================
+  const additionalPlatformAdmins = platformAdmins.filter((a) => !isBootstrapMasterEmail(a.email));
+
   return (
     <section id="tab-users" className="tab-content space-y-6">
       <div>
@@ -367,7 +446,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-              <i className="fa-solid fa-building"></i>
+              <Building2 className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -427,7 +506,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
               disabled={isCreatingSystem}
               className="w-full h-full px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
             >
-              <i className={`fa-solid ${isCreatingSystem ? 'fa-spinner fa-spin' : 'fa-plus'}`}></i>
+              {isCreatingSystem ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               <span>Criar Empresa</span>
             </button>
           </div>
@@ -441,13 +520,13 @@ export const UsersView: React.FC<UsersViewProps> = ({
           {/* Ambiente Pessoal do Master */}
           <div className="px-3.5 py-3 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <i className="fa-solid fa-crown text-amber-500 text-xs shrink-0"></i>
+              <Crown className="w-4 h-4 text-amber-500 shrink-0" />
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                   Meu Ambiente Pessoal (Master)
                 </p>
                 <p className="text-[11px] text-slate-400 truncate">
-                  Exclusivo de {masterOwnerEmail} — invisível para clientes
+                  Exclusivo de {userEmail || masterOwnerEmail} — invisível para clientes
                 </p>
               </div>
             </div>
@@ -579,17 +658,29 @@ export const UsersView: React.FC<UsersViewProps> = ({
                         }}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                       >
-                        <i className="fa-solid fa-pen text-xs"></i>
+                        <Pencil className="w-3.5 h-3.5" />
                       </button>
 
-                      <button
-                        type="button"
-                        title="Excluir empresa"
-                        onClick={() => void onDeleteSystem(sys)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
-                      >
-                        <i className="fa-solid fa-trash text-xs"></i>
-                      </button>
+                      {linked.length > 0 ? (
+                        <button
+                          type="button"
+                          aria-disabled="true"
+                          title={`Exclusão bloqueada: possui ${linked.length} usuário(s) vinculado(s). Use Suspender.`}
+                          onClick={() => void onDeleteSystem(sys)}
+                          className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 cursor-not-allowed"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          title="Excluir empresa (apenas se não houver movimentações)"
+                          onClick={() => void onDeleteSystem(sys)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -604,7 +695,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <i className="fa-solid fa-envelope-circle-check"></i>
+              <MailCheck className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -694,7 +785,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
               disabled={isSavingEmail}
               className="w-full h-full px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
             >
-              <i className={`fa-solid ${isSavingEmail ? 'fa-spinner fa-spin' : 'fa-plus'}`}></i>
+              {isSavingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               <span>Liberar</span>
             </button>
           </div>
@@ -707,11 +798,11 @@ export const UsersView: React.FC<UsersViewProps> = ({
         <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/70 dark:border-slate-800 rounded-xl overflow-hidden">
           <div className="px-3.5 py-2.5 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <i className="fa-solid fa-crown text-amber-500 text-xs shrink-0"></i>
+              <Crown className="w-4 h-4 text-amber-500 shrink-0" />
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">{masterOwnerEmail}</p>
                 <p className="text-[11px] text-slate-400">
-                  Proprietário Master (Desenvolvedor) — invisível nas listas dos clientes
+                  Proprietário Master (Bootstrap) — invisível nas listas dos clientes
                 </p>
               </div>
             </div>
@@ -731,11 +822,11 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white dark:bg-slate-900"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <i
-                    className={`fa-solid ${
-                      entry.active ? 'fa-circle-check text-emerald-500' : 'fa-ban text-rose-500'
-                    } text-xs shrink-0`}
-                  ></i>
+                  {entry.active ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  ) : (
+                    <Ban className="w-4 h-4 text-rose-500 shrink-0" />
+                  )}
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
@@ -810,20 +901,176 @@ export const UsersView: React.FC<UsersViewProps> = ({
                     {entry.active ? 'Bloquear' : 'Liberar'}
                   </button>
 
-                  <button
-                    type="button"
-                    title="Remover da lista"
-                    onClick={() => void onDeleteAllowedEmail(entry)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
-                  >
-                    <i className="fa-solid fa-trash text-xs"></i>
-                  </button>
+                  {(entry.systemId && (entry.role === 'admin' || entry.onboardingCompleted)) ? (
+                    <button
+                      type="button"
+                      aria-disabled="true"
+                      title="Exclusão bloqueada: usuário vinculado a uma empresa. Desvincule ou bloqueie."
+                      onClick={() => void onDeleteAllowedEmail(entry)}
+                      className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 cursor-not-allowed"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      title="Remover da lista"
+                      onClick={() => void onDeleteAllowedEmail(entry)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))
           )}
         </div>
       </div>
+
+      {/* Card 3: Administradores da Plataforma (Master) */}
+      {onAddPlatformAdmin && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Administradores da Plataforma (Master)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Delegue acesso global de gestão da plataforma a sócios ou equipe técnica sem depender apenas da variável de ambiente.
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 self-start sm:self-auto">
+              {additionalPlatformAdmins.filter((a) => a.active).length + 1} Master(s)
+            </span>
+          </div>
+
+          <form onSubmit={handleSubmitMasterAdmin} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div className="sm:col-span-5">
+              <input
+                type="email"
+                required
+                maxLength={128}
+                placeholder="E-mail Google do novo Master"
+                value={newMasterEmail}
+                onChange={(e) => {
+                  setNewMasterEmail(e.target.value);
+                  if (masterError) setMasterError(null);
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <input
+                type="text"
+                maxLength={60}
+                placeholder="Nome / função (ex.: Sócio, CTO)"
+                value={newMasterLabel}
+                onChange={(e) => setNewMasterLabel(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <button
+                type="submit"
+                disabled={isSavingMaster}
+                className="w-full h-full px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+              >
+                {isSavingMaster ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                <span>Adicionar Master</span>
+              </button>
+            </div>
+          </form>
+
+          {masterError && (
+            <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{masterError}</p>
+          )}
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/70 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Crown className="w-4 h-4 text-amber-500 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">{masterOwnerEmail}</p>
+                  <p className="text-[11px] text-slate-400">Proprietário Bootstrap (permanente)</p>
+                </div>
+              </div>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                Bootstrap
+              </span>
+            </div>
+
+            {additionalPlatformAdmins.map((admin) => {
+              const isSelf = admin.email === normalizedCurrentUser;
+              return (
+                <div
+                  key={admin.email}
+                  className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white dark:bg-slate-900"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ShieldCheck
+                      className={`w-4 h-4 shrink-0 ${admin.active ? 'text-amber-500' : 'text-slate-400'}`}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                          {admin.email}
+                        </p>
+                        {isSelf && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            Você
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                        {admin.label || 'Master da Plataforma'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                        admin.active
+                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
+                          : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'
+                      }`}
+                    >
+                      {admin.active ? 'Ativo' : 'Suspenso'}
+                    </span>
+
+                    {!isSelf && onTogglePlatformAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => void onTogglePlatformAdmin(admin)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        {admin.active ? 'Suspender' : 'Reativar'}
+                      </button>
+                    )}
+
+                    {!isSelf && onDeletePlatformAdmin && (
+                      <button
+                        type="button"
+                        title="Remover Master"
+                        onClick={() => void onDeletePlatformAdmin(admin)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </section>
   );
 };

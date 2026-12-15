@@ -1,4 +1,14 @@
 import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  Filter,
+  Pencil,
+  Receipt,
+  Repeat,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { AppState } from '../types';
 import {
   formatBRL,
@@ -6,6 +16,7 @@ import {
   getTargetName,
   getTransactionsForMonth,
 } from '../utils/finance';
+import { CategoryIcon } from './Icons';
 
 interface TransactionsViewProps {
   appState: AppState;
@@ -64,7 +75,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h2 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-            <i className="fa-solid fa-filter text-rose-500"></i> Filtros de Gastos (Despesas)
+            <Filter className="w-4 h-4 text-rose-500" /> Filtros de Gastos (Despesas)
           </h2>
           <div className="flex items-center gap-2">
             <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-lg">
@@ -90,7 +101,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="relative lg:col-span-2">
-            <i className="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <Search className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               id="filterSearch"
@@ -113,6 +124,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               .map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
+                  {c.archived ? ' (Arquivada)' : ''}
                 </option>
               ))}
           </select>
@@ -127,6 +139,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             {appState.accounts.map((a) => (
               <option key={`account:${a.id}`} value={`account:${a.id}`}>
                 Conta: {a.name}
+                {a.archived ? ' (Arquivada)' : ''}
               </option>
             ))}
             {appState.cards.map((c) => (
@@ -139,7 +152,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-100 dark:border-slate-800">
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-            <i className="fa-solid fa-circle-check"></i> Exibindo somente gastos realizados (pagos)
+            <CheckCircle2 className="w-3.5 h-3.5" /> Exibindo somente gastos realizados (pagos)
           </div>
           <div id="filteredSummaryBadge" className="text-xs font-semibold text-slate-600 dark:text-slate-300">
             {list.length} despesa(s) •{' '}
@@ -166,7 +179,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               {list.map((tx) => {
                 const cat = appState.categories.find((c) => c.id === tx.categoryId) || {
                   name: 'Sem Categoria',
-                  icon: 'fa-tag',
+                  icon: 'tag',
                   color: '#64748b',
                 };
                 return (
@@ -177,9 +190,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-slate-900 dark:text-white">{tx.description}</div>
                       {tx.recurrenceTag && (
-                        <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium mt-0.5">
-                          <i className="fa-solid fa-repeat mr-1"></i>
-                          {tx.recurrenceTag}
+                        <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium mt-0.5 flex items-center gap-1">
+                          <Repeat className="w-3 h-3" />
+                          <span>{tx.recurrenceTag}</span>
                         </div>
                       )}
                     </td>
@@ -188,7 +201,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium"
                         style={{ backgroundColor: `${cat.color}18`, color: cat.color }}
                       >
-                        <i className={`fa-solid ${cat.icon} text-[10px]`}></i> {cat.name}
+                        <CategoryIcon icon={cat.icon} className="w-3 h-3" /> {cat.name}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap text-xs text-slate-600 dark:text-slate-300">
@@ -205,7 +218,11 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                             : 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
                         }`}
                       >
-                        <i className={`fa-solid ${tx.status === 'paid' ? 'fa-check-circle' : 'fa-clock'}`}></i>
+                        {tx.status === 'paid' ? (
+                          <CheckCircle2 className="w-3 h-3" />
+                        ) : (
+                          <Clock className="w-3 h-3" />
+                        )}
                         {tx.status === 'paid' ? 'Pago' : 'Pendente'}
                       </button>
                     </td>
@@ -220,7 +237,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           title="Editar Despesa"
                           className="p-2 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors"
                         >
-                          <i className="fa-solid fa-pen text-xs"></i>
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
@@ -228,7 +245,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           title="Excluir Despesa"
                           className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
                         >
-                          <i className="fa-solid fa-trash text-xs"></i>
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </td>
@@ -241,8 +258,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
         {list.length === 0 && (
           <div id="emptyTransactionsState" className="py-12 text-center px-4">
-            <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto mb-3 text-xl">
-              <i className="fa-solid fa-receipt"></i>
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto mb-3">
+              <Receipt className="w-6 h-6" />
             </div>
             <h3 className="font-semibold text-slate-800 dark:text-slate-200">Nenhum gasto realizado encontrado</h3>
             <p className="text-xs text-slate-500 mt-1 mb-4">

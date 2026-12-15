@@ -44,17 +44,25 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isMasterOwner() {
-      return isVerifiedUser()
-        && ('email' in request.auth.token)
-        && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'fernandobatistasena@gmail.com';
-    }
-
     function hasVerifiedTokenEmail() {
       return isVerifiedUser()
         && ('email' in request.auth.token)
         && request.auth.token.email is string;
+    }
+
+    function hasBootstrapMasterEmail() {
+      return hasVerifiedTokenEmail()
+        && request.auth.token.email.lower() == 'fernandobatistasena@gmail.com';
+    }
+
+    function isListedPlatformAdmin() {
+      return hasVerifiedTokenEmail()
+        && exists(/databases/$(database)/documents/platform_admins/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/platform_admins/$(request.auth.token.email.lower())).data.active == true;
+    }
+
+    function isMasterOwner() {
+      return hasBootstrapMasterEmail() || isListedPlatformAdmin();
     }
 
     function isAllowedEmail() {
@@ -125,6 +133,19 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/systems/$(systemId)).data.id == systemId;
     }
 
+    function isValidPlatformAdmin(data, emailId) {
+      return data.keys().hasAll(['email', 'label', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'label', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
+        && isValidEmailId(data.email)
+        && data.email == emailId
+        && data.label is string && data.label.size() <= 60
+        && data.active is bool
+        && isValidId(data.addedByUid)
+        && isValidEmailId(data.addedByEmail)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserWorkspace(data, userId) {
       return data.keys().hasAll(['uid', 'isSeedData', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'isSeedData', 'createdAt', 'updatedAt'])
@@ -152,7 +173,7 @@ service cloud.firestore {
 
     function isValidAccount(data, workspaceId, accountId) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'type', 'initialBalance', 'pixKey', 'color', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'name', 'type', 'initialBalance', 'pixKey', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'type', 'initialBalance', 'pixKey', 'color', 'archived', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.id == accountId
         && isValidId(data.ownerId)
@@ -163,13 +184,14 @@ service cloud.firestore {
         && data.initialBalance >= -999999999 && data.initialBalance <= 999999999
         && data.pixKey is string && data.pixKey.size() <= 140
         && isValidColor(data.color)
+        && (!('archived' in data) || data.archived is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidCreditCard(data, workspaceId, cardId) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'limit', 'closingDay', 'dueDay', 'color', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'name', 'limit', 'closingDay', 'dueDay', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'limit', 'closingDay', 'dueDay', 'color', 'archived', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.id == cardId
         && isValidId(data.ownerId)
@@ -182,21 +204,23 @@ service cloud.firestore {
         && data.dueDay is number
         && data.dueDay >= 1 && data.dueDay <= 31
         && isValidColor(data.color)
+        && (!('archived' in data) || data.archived is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidCategory(data, workspaceId, categoryId) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'type', 'icon', 'color', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'name', 'type', 'icon', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'type', 'icon', 'color', 'archived', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.id == categoryId
         && isValidId(data.ownerId)
         && data.ownerId == workspaceId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
         && data.type in ['expense', 'income']
-        && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 60 && data.icon.matches('^fa-[a-z0-9\\-]+$')
+        && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 60 && data.icon.matches('^[a-z0-9\\-]+$')
         && isValidColor(data.color)
+        && (!('archived' in data) || data.archived is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -260,6 +284,42 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    match /platform_admins/{emailId} {
+      allow get: if isValidEmailId(emailId)
+        && isVerifiedUser()
+        && (
+          isMasterOwner()
+          || (hasVerifiedTokenEmail() && request.auth.token.email.lower() == emailId)
+        );
+      allow list: if isMasterOwner();
+      allow create: if isValidEmailId(emailId)
+        && isMasterOwner()
+        && isValidPlatformAdmin(incoming(), emailId)
+        && !exists(/databases/$(database)/documents/allowed_emails/$(emailId))
+        && incoming().addedByUid == request.auth.uid
+        && hasVerifiedTokenEmail()
+        && incoming().addedByEmail == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidEmailId(emailId)
+        && isMasterOwner()
+        && isValidPlatformAdmin(incoming(), emailId)
+        && incoming().email == existing().email
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().addedByEmail == existing().addedByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && emailId != 'fernandobatistasena@gmail.com'
+        && hasVerifiedTokenEmail()
+        && emailId != request.auth.token.email.lower()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'active', 'updatedAt']);
+      allow delete: if isValidEmailId(emailId)
+        && isMasterOwner()
+        && emailId != 'fernandobatistasena@gmail.com'
+        && hasVerifiedTokenEmail()
+        && emailId != request.auth.token.email.lower();
+    }
+
     match /allowed_emails/{emailId} {
       allow get: if isValidEmailId(emailId)
         && isVerifiedUser()
@@ -276,6 +336,7 @@ service cloud.firestore {
         );
       allow create: if isValidEmailId(emailId)
         && isValidAllowedEmail(incoming(), emailId)
+        && !exists(/databases/$(database)/documents/platform_admins/$(emailId))
         && incoming().keys().hasAll(['phone', 'onboardingCompleted'])
         && incoming().addedByUid == request.auth.uid
         && hasVerifiedTokenEmail()
@@ -406,7 +467,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'initialBalance', 'pixKey', 'color', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'initialBalance', 'pixKey', 'color', 'archived', 'updatedAt'])
           && hasValidSystemParent(systemId);
         allow delete: if isValidId(systemId) && isValidId(accountId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
       }
@@ -429,7 +490,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'limit', 'closingDay', 'dueDay', 'color', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'limit', 'closingDay', 'dueDay', 'color', 'archived', 'updatedAt'])
           && hasValidSystemParent(systemId);
         allow delete: if isValidId(systemId) && isValidId(cardId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
       }
@@ -452,7 +513,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'icon', 'color', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'icon', 'color', 'archived', 'updatedAt'])
           && hasValidSystemParent(systemId);
         allow delete: if isValidId(systemId) && isValidId(categoryId) && hasSystemAccess(systemId) && hasValidSystemParent(systemId);
       }
@@ -520,7 +581,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'initialBalance', 'pixKey', 'color', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'initialBalance', 'pixKey', 'color', 'archived', 'updatedAt'])
           && hasValidWorkspaceParent(userId);
         allow delete: if isValidId(userId) && isValidId(accountId) && isOwner(userId) && hasValidWorkspaceParent(userId);
       }
@@ -543,7 +604,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'limit', 'closingDay', 'dueDay', 'color', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'limit', 'closingDay', 'dueDay', 'color', 'archived', 'updatedAt'])
           && hasValidWorkspaceParent(userId);
         allow delete: if isValidId(userId) && isValidId(cardId) && isOwner(userId) && hasValidWorkspaceParent(userId);
       }
@@ -566,7 +627,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'icon', 'color', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'icon', 'color', 'archived', 'updatedAt'])
           && hasValidWorkspaceParent(userId);
         allow delete: if isValidId(userId) && isValidId(categoryId) && isOwner(userId) && hasValidWorkspaceParent(userId);
       }
