@@ -8,6 +8,7 @@ interface WelcomeOnboardingScreenProps {
   initialPhone: string;
   companyName: string | null;
   role: CompanyRole;
+  isNewSelfOnboard?: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
   onComplete: (name: string, phone: string) => Promise<void>;
@@ -20,6 +21,7 @@ export const WelcomeOnboardingScreen: React.FC<WelcomeOnboardingScreenProps> = (
   initialPhone,
   companyName,
   role,
+  isNewSelfOnboard = false,
   isDark,
   onToggleTheme,
   onComplete,
@@ -82,7 +84,9 @@ export const WelcomeOnboardingScreen: React.FC<WelcomeOnboardingScreenProps> = (
               Boas-vindas ao 3K Finance!
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              {isAdmin
+              {isNewSelfOnboard
+                ? 'Primeiro acesso! Informe seu nome e celular para criar seu ambiente como Administrador:'
+                : isAdmin
                 ? `Seu ambiente${companyName ? ` (${companyName})` : ''} já está criado como Administrador. Confirme seus dados para começar:`
                 : `Seu acesso${companyName ? ` à empresa ${companyName}` : ''} já está liberado. Complete seus dados para entrar:`}
             </p>

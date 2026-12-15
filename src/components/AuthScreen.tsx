@@ -58,8 +58,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <span>Sincronização automática em tempo real entre computador e celular.</span>
           </div>
           <div className="flex items-start gap-2.5">
-            <i className="fa-solid fa-shield-halved text-emerald-500 mt-0.5"></i>
-            <span>Seus lançamentos ficam salvos com segurança vinculados à sua conta Google.</span>
+            <i className="fa-solid fa-rocket text-emerald-500 mt-0.5"></i>
+            <span>Primeiro acesso automático: entre com seu Gmail para criar seu ambiente na hora.</span>
           </div>
         </div>
 

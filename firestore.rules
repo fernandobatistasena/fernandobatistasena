@@ -145,8 +145,7 @@ service cloud.firestore {
         && data.active is bool
         && data.isSeedData is bool
         && isValidId(data.createdByUid)
-        && data.createdByEmail is string
-        && data.createdByEmail == 'fernandobatistasena@gmail.com'
+        && isValidEmailId(data.createdByEmail)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -250,7 +249,7 @@ service cloud.firestore {
         && data.email != 'fernandobatistasena@gmail.com'
         && data.label is string && data.label.size() <= 60
         && isValidOptionalId(data.systemId)
-        && (data.systemId == '' || exists(/databases/$(database)/documents/systems/$(data.systemId)))
+        && (data.systemId == '' || existsAfter(/databases/$(database)/documents/systems/$(data.systemId)))
         && data.role in ['admin', 'member']
         && data.active is bool
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
@@ -278,16 +277,37 @@ service cloud.firestore {
       allow create: if isValidEmailId(emailId)
         && isValidAllowedEmail(incoming(), emailId)
         && incoming().keys().hasAll(['phone', 'onboardingCompleted'])
-        && incoming().phone == ''
-        && incoming().onboardingCompleted == false
         && incoming().addedByUid == request.auth.uid
         && hasVerifiedTokenEmail()
         && incoming().addedByEmail == request.auth.token.email.lower()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          isMasterOwner()
-          || (isCompanyAdminOf(incoming().systemId) && incoming().role == 'member')
+          (
+            (
+              isMasterOwner()
+              || (isCompanyAdminOf(incoming().systemId) && incoming().role == 'member')
+            )
+            && incoming().phone == ''
+            && incoming().onboardingCompleted == false
+          )
+          || (
+            request.auth.token.email.lower() == emailId
+            && !exists(/databases/$(database)/documents/allowed_emails/$(emailId))
+            && incoming().systemId.size() >= 1
+            && !exists(/databases/$(database)/documents/systems/$(incoming().systemId))
+            && existsAfter(/databases/$(database)/documents/systems/$(incoming().systemId))
+            && getAfter(/databases/$(database)/documents/systems/$(incoming().systemId)).data.createdByUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/systems/$(incoming().systemId)).data.createdByEmail == emailId
+            && getAfter(/databases/$(database)/documents/systems/$(incoming().systemId)).data.active == true
+            && incoming().role == 'admin'
+            && incoming().active == true
+            && incoming().label.size() >= 1
+            && incoming().phone is string
+            && incoming().phone.size() >= 8
+            && incoming().phone.size() <= 30
+            && incoming().onboardingCompleted == true
+          )
         );
       allow update: if isValidEmailId(emailId)
         && isValidAllowedEmail(incoming(), emailId)
@@ -335,13 +355,25 @@ service cloud.firestore {
 
     match /systems/{systemId} {
       allow get: if isValidId(systemId) && (isMasterOwner() || isBoundToSystem(systemId));
-      allow list: if isMasterOwner() && existing().createdByEmail == 'fernandobatistasena@gmail.com';
+      allow list: if isMasterOwner();
       allow create: if isValidId(systemId)
-        && isMasterOwner()
         && isValidSystemWorkspace(incoming(), systemId)
         && incoming().createdByUid == request.auth.uid
+        && hasVerifiedTokenEmail()
+        && incoming().createdByEmail == request.auth.token.email.lower()
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isMasterOwner()
+          || (
+            !exists(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower()))
+            && incoming().active == true
+            && existsAfter(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower()))
+            && getAfter(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.systemId == systemId
+            && getAfter(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.role == 'admin'
+            && getAfter(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())).data.active == true
+          )
+        );
       allow update: if isValidId(systemId)
         && hasSystemAccess(systemId)
         && isValidSystemWorkspace(incoming(), systemId)

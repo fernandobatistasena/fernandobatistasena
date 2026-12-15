@@ -667,6 +667,7 @@ export async function replaceWorkspaceInCloud(
 export type EmailAccessCheckResult =
   | {
       allowed: true;
+      isNewSelfOnboard: boolean;
       systemId: string;
       role: 'master' | CompanyRole;
       systemName: string | null;
@@ -687,6 +688,7 @@ export async function checkUserEmailAccess(
   if (isMasterOwnerEmail(normalized)) {
     return {
       allowed: true,
+      isNewSelfOnboard: false,
       systemId: '',
       role: 'master',
       systemName: null,
@@ -703,7 +705,16 @@ export async function checkUserEmailAccess(
   try {
     const snap = await getDoc(doc(db, 'allowed_emails', normalized));
     if (!snap.exists()) {
-      return { allowed: false, reason: 'not-listed' };
+      return {
+        allowed: true,
+        isNewSelfOnboard: true,
+        systemId: '',
+        role: 'admin',
+        systemName: null,
+        label: '',
+        phone: '',
+        onboardingCompleted: false,
+      };
     }
     const data = snap.data();
     if (data.active !== true) {
@@ -723,6 +734,7 @@ export async function checkUserEmailAccess(
 
     return {
       allowed: true,
+      isNewSelfOnboard: false,
       systemId,
       role,
       systemName,
@@ -891,6 +903,73 @@ export async function completeUserOnboardingInCloud(
   }
 }
 
+export async function selfRegisterAdminWithWorkspaceInCloud(
+  uid: string,
+  rawEmail: string,
+  rawName: string,
+  rawPhone: string
+): Promise<{ systemId: string; systemName: string; label: string; phone: string }> {
+  const normalized = normalizeEmail(rawEmail);
+  if (!isValidEmailFormat(normalized) || isMasterOwnerEmail(normalized)) {
+    throw new Error('Conta Gmail inválida para onboarding.');
+  }
+  const cleanName = String(rawName || '').trim().slice(0, VALIDATION_LIMITS.EMAIL_LABEL_MAX);
+  if (!cleanName) {
+    throw new Error('Informe seu nome para continuar.');
+  }
+  const cleanPhone = sanitizePhone(rawPhone);
+  if (!isValidPhone(cleanPhone)) {
+    throw new Error('Informe um número de celular válido com DDD.');
+  }
+
+  const systemId = generateId('sys');
+  const workspaceName = `Empresa - ${cleanName}`.slice(0, VALIDATION_LIMITS.SYSTEM_NAME_MAX);
+  const cleanSystem = sanitizeSharedSystemForCloud(
+    systemId,
+    workspaceName,
+    true,
+    false,
+    uid,
+    normalized
+  );
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'systems', cleanSystem.id), {
+    ...cleanSystem,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'allowed_emails', normalized), {
+    email: normalized,
+    label: cleanName,
+    systemId: cleanSystem.id,
+    role: 'admin',
+    active: true,
+    phone: cleanPhone,
+    onboardingCompleted: true,
+    addedByUid: cleanSystem.createdByUid,
+    addedByEmail: normalized,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `systems/${cleanSystem.id}`);
+  }
+
+  const starterState = createCleanWorkspaceData();
+  await writeFullWorkspaceCollections({ collection: 'systems', id: cleanSystem.id }, starterState, true);
+
+  return {
+    systemId: cleanSystem.id,
+    systemName: cleanSystem.name,
+    label: cleanName,
+    phone: cleanPhone,
+  };
+}
+
 export async function deleteAllowedEmailFromCloud(rawEmail: string): Promise<void> {
   const normalized = normalizeEmail(rawEmail);
   if (!isValidEmailFormat(normalized)) return;
@@ -903,11 +982,7 @@ export async function deleteAllowedEmailFromCloud(rawEmail: string): Promise<voi
 }
 
 export function subscribeSharedSystems(onChange: (items: SharedSystem[]) => void): () => void {
-  const q = query(
-    collection(db, 'systems'),
-    where('createdByEmail', '==', MASTER_OWNER_EMAIL),
-    limit(100)
-  );
+  const q = query(collection(db, 'systems'), limit(100));
 
   return onSnapshot(
     q,

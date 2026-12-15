@@ -358,7 +358,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
           Empresas & Controle de Acesso
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Crie empresas com bancos de dados totalmente isolados, defina o administrador principal de cada cliente e gerencie os acessos.
+          Novos clientes que entrarem com Google pela primeira vez criam seu próprio ambiente de Administrador automaticamente pelo Onboard. Acompanhe, gerencie ou suspenda empresas e acessos abaixo.
         </p>
       </div>
 
@@ -374,7 +374,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 Empresas / Clientes (Bancos Isolados)
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Cada empresa possui seu próprio banco de dados na nuvem. O Administrador Principal pode cadastrar e-mails secundários apenas dentro da sua empresa.
+                Não é necessário pré-liberar clientes: o primeiro acesso pelo Onboard já cria a empresa como Administrador. Você também pode criar ou ajustar empresas manualmente aqui.
               </p>
             </div>
           </div>

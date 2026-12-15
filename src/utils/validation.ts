@@ -293,11 +293,16 @@ export function sanitizeSharedSystemForCloud(
   name: string,
   active: boolean,
   isSeedData: boolean,
-  createdByUid: string
+  createdByUid: string,
+  createdByEmail: string = MASTER_OWNER_EMAIL
 ): CloudSharedSystemPayload {
   const cleanName = String(name || '').trim().slice(0, VALIDATION_LIMITS.SYSTEM_NAME_MAX);
   if (!cleanName) {
     throw new Error('Informe um nome para a empresa.');
+  }
+  const cleanEmail = normalizeEmail(createdByEmail).slice(0, VALIDATION_LIMITS.EMAIL_MAX);
+  if (!isValidEmailFormat(cleanEmail)) {
+    throw new Error('E-mail do criador inválido.');
   }
   return {
     id: sanitizeId(id, 'sys'),
@@ -305,6 +310,6 @@ export function sanitizeSharedSystemForCloud(
     active: !!active,
     isSeedData: !!isSeedData,
     createdByUid: sanitizeId(createdByUid, 'uid'),
-    createdByEmail: MASTER_OWNER_EMAIL,
+    createdByEmail: cleanEmail,
   };
 }

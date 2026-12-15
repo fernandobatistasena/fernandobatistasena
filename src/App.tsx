@@ -65,6 +65,7 @@ import {
   saveAllowedEmailToCloud,
   saveCardToCloud,
   saveCategoryToCloud,
+  selfRegisterAdminWithWorkspaceInCloud,
   subscribeAllowedEmails,
   subscribeCompanyAllowedEmails,
   subscribeSharedSystems,
@@ -143,6 +144,7 @@ export default function App() {
   const [activeSystemId, setActiveSystemId] = useState<string>('');
   const [boundSystemName, setBoundSystemName] = useState<string | null>(null);
   const [needsOnboarding, setNeedsOnboarding] = useState<boolean>(false);
+  const [isNewSelfOnboard, setIsNewSelfOnboard] = useState<boolean>(false);
   const [onboardingName, setOnboardingName] = useState<string>('');
   const [onboardingPhone, setOnboardingPhone] = useState<string>('');
   const [onboardingCompanyName, setOnboardingCompanyName] = useState<string | null>(null);
@@ -263,6 +265,7 @@ export default function App() {
         setActiveSystemId('');
         setBoundSystemName(null);
         setNeedsOnboarding(false);
+        setIsNewSelfOnboard(false);
         setOnboardingName('');
         setOnboardingPhone('');
         setOnboardingCompanyName(null);
@@ -291,6 +294,7 @@ export default function App() {
         if (!access.allowed) {
           setUserRole('member');
           setNeedsOnboarding(false);
+          setIsNewSelfOnboard(false);
           setOnboardingName('');
           setOnboardingPhone('');
           setOnboardingCompanyName(null);
@@ -300,6 +304,7 @@ export default function App() {
         }
 
         setUserRole(access.role);
+        setIsNewSelfOnboard(access.isNewSelfOnboard);
         setOnboardingCompanyName(access.systemName);
         setOnboardingName(access.label || currentUser.displayName || '');
         setOnboardingPhone(access.phone || '');
@@ -326,15 +331,7 @@ export default function App() {
           });
         } else {
           setActiveSystemId(access.systemId);
-          if (access.role === 'admin' && access.systemId) {
-            unsubAllowedEmails = subscribeCompanyAllowedEmails(access.systemId, (items) => {
-              if (!cancelled) {
-                setAllowedEmails(items);
-              }
-            });
-          } else {
-            setAllowedEmails([]);
-          }
+          setAllowedEmails([]);
         }
 
         setAccessStatus('allowed');
@@ -353,6 +350,25 @@ export default function App() {
       if (unsubSharedSystems) unsubSharedSystems();
     };
   }, [authReady, currentUser, surfaceFatalError]);
+
+  // Step 1b: Keep Company Admin's team list synced once active company workspace is ready
+  useEffect(() => {
+    if (
+      !authReady ||
+      !currentUser ||
+      accessStatus !== 'allowed' ||
+      needsOnboarding ||
+      userRole !== 'admin' ||
+      !activeSystemId
+    ) {
+      return;
+    }
+
+    const unsub = subscribeCompanyAllowedEmails(activeSystemId, (items) => {
+      setAllowedEmails(items);
+    });
+    return () => unsub();
+  }, [authReady, currentUser, accessStatus, needsOnboarding, userRole, activeSystemId]);
 
   const activeWorkspace: WorkspaceTarget = useMemo(() => {
     if (activeSystemId) {
@@ -513,6 +529,25 @@ export default function App() {
 
   const handleCompleteOnboarding = async (name: string, phone: string) => {
     if (!currentUser?.email) return;
+    if (isNewSelfOnboard) {
+      const created = await selfRegisterAdminWithWorkspaceInCloud(
+        currentUser.uid,
+        currentUser.email,
+        name,
+        phone
+      );
+      setActiveSystemId(created.systemId);
+      setBoundSystemName(created.systemName);
+      setOnboardingCompanyName(created.systemName);
+      setOnboardingName(created.label);
+      setOnboardingPhone(created.phone);
+      setUserRole('admin');
+      setIsNewSelfOnboard(false);
+      setNeedsOnboarding(false);
+      showToast(`Boas-vindas, ${created.label}! Seu ambiente foi criado como Administrador.`);
+      return;
+    }
+
     const saved = await completeUserOnboardingInCloud(currentUser.email, name, phone);
     setOnboardingName(saved.label);
     setOnboardingPhone(saved.phone);
@@ -1187,6 +1222,7 @@ export default function App() {
         initialPhone={onboardingPhone}
         companyName={onboardingCompanyName || activeSystemName}
         role={userRole === 'admin' ? 'admin' : 'member'}
+        isNewSelfOnboard={isNewSelfOnboard}
         isDark={isDark}
         onToggleTheme={() => setIsDark((d) => !d)}
         onComplete={handleCompleteOnboarding}

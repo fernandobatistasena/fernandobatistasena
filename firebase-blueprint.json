@@ -31,7 +31,7 @@
     },
     "SharedSystem": {
       "title": "SharedSystem",
-      "description": "Isolated client company/system workspace managed by the Master owner and administered by its designated company admin.",
+      "description": "Isolated client company/system workspace managed by Master and created either by Master or atomically during first-time client self-onboarding.",
       "type": "object",
       "properties": {
         "id": {
@@ -60,7 +60,8 @@
         "createdByEmail": {
           "type": "string",
           "minLength": 5,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
         },
         "createdAt": {
           "type": "string",
