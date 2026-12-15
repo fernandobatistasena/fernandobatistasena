@@ -105,7 +105,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             ) : (
               <>
                 <i className="fa-brands fa-google text-base"></i>
-                <span>Entrar com Google</span>
+                <span>Entrar com Gmail (Google)</span>
               </>
             )}
           </button>

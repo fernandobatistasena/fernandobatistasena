@@ -47,6 +47,7 @@ import { createSeedData } from './utils/seedData';
 import {
   checkUserEmailAccess,
   clearSeedInCloud,
+  completeUserOnboardingInCloud,
   createSharedSystemInCloud,
   createTransactionsInCloud,
   deleteAccountFromCloud,
@@ -75,6 +76,7 @@ import {
 } from './services/firestoreSync';
 import { AuthScreen } from './components/AuthScreen';
 import { AccessDeniedScreen } from './components/AccessDeniedScreen';
+import { WelcomeOnboardingScreen } from './components/WelcomeOnboardingScreen';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { DashboardView } from './components/DashboardView';
@@ -140,6 +142,10 @@ export default function App() {
   const [sharedSystems, setSharedSystems] = useState<SharedSystem[]>([]);
   const [activeSystemId, setActiveSystemId] = useState<string>('');
   const [boundSystemName, setBoundSystemName] = useState<string | null>(null);
+  const [needsOnboarding, setNeedsOnboarding] = useState<boolean>(false);
+  const [onboardingName, setOnboardingName] = useState<string>('');
+  const [onboardingPhone, setOnboardingPhone] = useState<string>('');
+  const [onboardingCompanyName, setOnboardingCompanyName] = useState<string | null>(null);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
@@ -256,6 +262,10 @@ export default function App() {
         setSharedSystems([]);
         setActiveSystemId('');
         setBoundSystemName(null);
+        setNeedsOnboarding(false);
+        setOnboardingName('');
+        setOnboardingPhone('');
+        setOnboardingCompanyName(null);
         setAppState(EMPTY_APP_STATE);
       }
     });
@@ -280,12 +290,20 @@ export default function App() {
 
         if (!access.allowed) {
           setUserRole('member');
+          setNeedsOnboarding(false);
+          setOnboardingName('');
+          setOnboardingPhone('');
+          setOnboardingCompanyName(null);
           setDeniedReason(access.reason);
           setAccessStatus('denied');
           return;
         }
 
         setUserRole(access.role);
+        setOnboardingCompanyName(access.systemName);
+        setOnboardingName(access.label || currentUser.displayName || '');
+        setOnboardingPhone(access.phone || '');
+        setNeedsOnboarding(access.role !== 'master' && !access.onboardingCompleted);
 
         if (access.role === 'master') {
           let rememberedSystemId = '';
@@ -345,7 +363,7 @@ export default function App() {
 
   // Step 2: Connect to the active workspace (personal /users/{uid} OR shared /systems/{systemId})
   useEffect(() => {
-    if (!authReady || !currentUser || accessStatus !== 'allowed') return;
+    if (!authReady || !currentUser || accessStatus !== 'allowed' || needsOnboarding) return;
 
     let cancelled = false;
     let unsubListeners: (() => void) | null = null;
@@ -444,7 +462,7 @@ export default function App() {
         unsubListeners();
       }
     };
-  }, [authReady, currentUser, accessStatus, activeWorkspace, showToast, surfaceFatalError]);
+  }, [authReady, currentUser, accessStatus, needsOnboarding, activeWorkspace, showToast, surfaceFatalError]);
 
   const handleGoogleSignIn = async () => {
     setIsSigningIn(true);
@@ -491,6 +509,15 @@ export default function App() {
 
   const handleSignOutDenied = async () => {
     await logoutUser();
+  };
+
+  const handleCompleteOnboarding = async (name: string, phone: string) => {
+    if (!currentUser?.email) return;
+    const saved = await completeUserOnboardingInCloud(currentUser.email, name, phone);
+    setOnboardingName(saved.label);
+    setOnboardingPhone(saved.phone);
+    setNeedsOnboarding(false);
+    showToast(`Boas-vindas, ${saved.label}! Ambiente liberado.`);
   };
 
   const handleSelectTab = (tab: TabName) => {
@@ -1152,6 +1179,22 @@ export default function App() {
     );
   }
 
+  if (needsOnboarding) {
+    return (
+      <WelcomeOnboardingScreen
+        userEmail={currentUser.email || ''}
+        initialName={onboardingName}
+        initialPhone={onboardingPhone}
+        companyName={onboardingCompanyName || activeSystemName}
+        role={userRole === 'admin' ? 'admin' : 'member'}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((d) => !d)}
+        onComplete={handleCompleteOnboarding}
+        onSignOut={handleSignOutDenied}
+      />
+    );
+  }
+
   if (!cloudReady) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 gap-3">
@@ -1189,7 +1232,7 @@ export default function App() {
         onClearSeed={handleClearSeed}
         onRestoreSeed={handleRestoreSeed}
         userEmail={currentUser.email}
-        userDisplayName={currentUser.displayName}
+        userDisplayName={onboardingName || currentUser.displayName}
         userPhotoURL={currentUser.photoURL}
         onLogout={handleLogout}
       />

@@ -31,6 +31,8 @@ export interface AllowedEmail {
   systemId: string;
   role: CompanyRole;
   active: boolean;
+  phone: string;
+  onboardingCompleted: boolean;
   addedByUid: string;
   addedByEmail: string;
 }

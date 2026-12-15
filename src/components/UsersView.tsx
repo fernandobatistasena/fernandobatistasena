@@ -299,6 +299,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                         </div>
                         <p className="text-[11px] text-slate-400 truncate mt-0.5">
                           {entry.label || (isAdmin ? 'Administrador Principal da Empresa' : 'Usuário Secundário')}
+                          {entry.phone ? ` · ${entry.phone}` : ''}
                         </p>
                       </div>
                     </div>
@@ -529,7 +530,11 @@ export const UsersView: React.FC<UsersViewProps> = ({
                         </div>
                         <p className="text-[11px] text-slate-400 mt-0.5 truncate">
                           {admins.length > 0
-                            ? `Admin: ${admins.map((a) => a.email).join(', ')}`
+                            ? `Admin: ${admins
+                                .map((a) =>
+                                  `${a.label ? `${a.label} (${a.email})` : a.email}${a.phone ? ` · ${a.phone}` : ''}`
+                                )
+                                .join(', ')}`
                             : 'Sem administrador principal definido'}
                           {members.length > 0 ? ` · ${members.length} secundário(s)` : ''}
                         </p>
@@ -745,9 +750,15 @@ export const UsersView: React.FC<UsersViewProps> = ({
                       >
                         {entry.role === 'admin' ? 'Admin' : 'Secundário'}
                       </span>
+                      {entry.onboardingCompleted && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
+                          Onboard OK
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-slate-400 truncate mt-0.5">
                       {entry.label ? `${entry.label} · ` : ''}
+                      {entry.phone ? `${entry.phone} · ` : ''}
                       {getSystemName(entry.systemId)}
                     </p>
                   </div>

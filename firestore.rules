@@ -244,7 +244,7 @@ service cloud.firestore {
 
     function isValidAllowedEmail(data, emailId) {
       return data.keys().hasAll(['email', 'label', 'systemId', 'role', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'label', 'systemId', 'role', 'active', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'label', 'systemId', 'role', 'active', 'phone', 'onboardingCompleted', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'])
         && isValidEmailId(data.email)
         && data.email == emailId
         && data.email != 'fernandobatistasena@gmail.com'
@@ -253,6 +253,8 @@ service cloud.firestore {
         && (data.systemId == '' || exists(/databases/$(database)/documents/systems/$(data.systemId)))
         && data.role in ['admin', 'member']
         && data.active is bool
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
         && isValidId(data.addedByUid)
         && isValidEmailId(data.addedByEmail)
         && data.createdAt is timestamp
@@ -275,6 +277,9 @@ service cloud.firestore {
         );
       allow create: if isValidEmailId(emailId)
         && isValidAllowedEmail(incoming(), emailId)
+        && incoming().keys().hasAll(['phone', 'onboardingCompleted'])
+        && incoming().phone == ''
+        && incoming().onboardingCompleted == false
         && incoming().addedByUid == request.auth.uid
         && hasVerifiedTokenEmail()
         && incoming().addedByEmail == request.auth.token.email.lower()
@@ -292,14 +297,29 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isMasterOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'systemId', 'role', 'active', 'updatedAt']))
+          (isMasterOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'phone', 'systemId', 'role', 'active', 'onboardingCompleted', 'updatedAt']))
           || (
             isCompanyAdminOf(existing().systemId)
             && ('role' in existing())
             && existing().role == 'member'
             && incoming().systemId == existing().systemId
             && incoming().role == 'member'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'active', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'phone', 'active', 'updatedAt'])
+          )
+          || (
+            hasVerifiedTokenEmail()
+            && request.auth.token.email.lower() == emailId
+            && existing().active == true
+            && (existing().systemId == '' || isSystemActive(existing().systemId))
+            && incoming().systemId == existing().systemId
+            && incoming().role == existing().role
+            && incoming().active == existing().active
+            && incoming().label.size() >= 1
+            && incoming().phone is string
+            && incoming().phone.size() >= 8
+            && incoming().phone.size() <= 30
+            && incoming().onboardingCompleted == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'phone', 'onboardingCompleted', 'updatedAt'])
           )
         );
       allow delete: if isValidEmailId(emailId)

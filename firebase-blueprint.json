@@ -375,6 +375,13 @@
         "active": {
           "type": "boolean"
         },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "onboardingCompleted": {
+          "type": "boolean"
+        },
         "addedByUid": {
           "type": "string",
           "minLength": 1,

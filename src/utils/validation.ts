@@ -12,6 +12,7 @@ export const VALIDATION_LIMITS = {
   PROFILE_NAME_MAX: 60,
   EMAIL_MAX: 128,
   EMAIL_LABEL_MAX: 60,
+  PHONE_MAX: 30,
   SYSTEM_NAME_MAX: 80,
   EMAIL_REGEX: /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/,
   ACCOUNT_NAME_MAX: 80,
@@ -39,6 +40,24 @@ export function isValidEmailFormat(raw: unknown): boolean {
 
 export function isMasterOwnerEmail(email?: string | null): boolean {
   return normalizeEmail(email) === MASTER_OWNER_EMAIL;
+}
+
+export function sanitizePhone(raw: unknown): string {
+  return String(raw || '').trim().slice(0, VALIDATION_LIMITS.PHONE_MAX);
+}
+
+export function isValidPhone(raw: unknown): boolean {
+  const cleaned = sanitizePhone(raw);
+  const digits = cleaned.replace(/\D/g, '');
+  return cleaned.length >= 8 && cleaned.length <= VALIDATION_LIMITS.PHONE_MAX && digits.length >= 10 && digits.length <= 15;
+}
+
+export function formatPhoneInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
 }
 
 export function sanitizeId(raw: unknown, fallbackPrefix = 'id'): string {
@@ -224,6 +243,8 @@ export interface CloudAllowedEmailPayload {
   systemId: string;
   role: CompanyRole;
   active: boolean;
+  phone: string;
+  onboardingCompleted: boolean;
   addedByUid: string;
   addedByEmail: string;
 }
@@ -251,6 +272,8 @@ export function sanitizeAllowedEmailForCloud(
     systemId: sanitizeOptionalId(systemId),
     role: role === 'admin' ? 'admin' : 'member',
     active,
+    phone: '',
+    onboardingCompleted: false,
     addedByUid: sanitizeId(addedByUid, 'uid'),
     addedByEmail: actorEmail,
   };

@@ -32,6 +32,7 @@ import { createCleanWorkspaceData, createSeedData } from '../utils/seedData';
 import {
   isMasterOwnerEmail,
   isValidEmailFormat,
+  isValidPhone,
   MASTER_OWNER_EMAIL,
   normalizeEmail,
   sanitizeAccountForCloud,
@@ -39,8 +40,10 @@ import {
   sanitizeCardForCloud,
   sanitizeCategoryForCloud,
   sanitizeId,
+  sanitizePhone,
   sanitizeSharedSystemForCloud,
   sanitizeTransactionForCloud,
+  VALIDATION_LIMITS,
 } from '../utils/validation';
 
 const BATCH_CHUNK_SIZE = 400;
@@ -662,7 +665,15 @@ export async function replaceWorkspaceInCloud(
 // ======================================================
 
 export type EmailAccessCheckResult =
-  | { allowed: true; systemId: string; role: 'master' | CompanyRole }
+  | {
+      allowed: true;
+      systemId: string;
+      role: 'master' | CompanyRole;
+      systemName: string | null;
+      label: string;
+      phone: string;
+      onboardingCompleted: boolean;
+    }
   | { allowed: false; reason: AccessDeniedReason };
 
 export async function checkUserEmailAccess(
@@ -674,7 +685,15 @@ export async function checkUserEmailAccess(
     return { allowed: false, reason: 'unverified' };
   }
   if (isMasterOwnerEmail(normalized)) {
-    return { allowed: true, systemId: '', role: 'master' };
+    return {
+      allowed: true,
+      systemId: '',
+      role: 'master',
+      systemName: null,
+      label: '',
+      phone: '',
+      onboardingCompleted: true,
+    };
   }
   if (!isValidEmailFormat(normalized)) {
     return { allowed: false, reason: 'not-listed' };
@@ -692,18 +711,24 @@ export async function checkUserEmailAccess(
     }
     const systemId = data.systemId ? String(data.systemId) : '';
     const role: CompanyRole = data.role === 'admin' ? 'admin' : 'member';
+    let systemName: string | null = null;
 
     if (systemId) {
       const sysSnap = await getDoc(doc(db, 'systems', systemId));
       if (!sysSnap.exists() || sysSnap.data().active === false) {
         return { allowed: false, reason: 'system-disabled' };
       }
+      systemName = sysSnap.data().name ? String(sysSnap.data().name) : null;
     }
 
     return {
       allowed: true,
       systemId,
       role,
+      systemName,
+      label: String(data.label || ''),
+      phone: String(data.phone || ''),
+      onboardingCompleted: data.onboardingCompleted === true,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -717,6 +742,8 @@ function mapDocToAllowedEmail(data: Record<string, unknown>, docId: string): All
     systemId: data.systemId ? String(data.systemId) : '',
     role: data.role === 'admin' ? 'admin' : 'member',
     active: data.active === true,
+    phone: String(data.phone || ''),
+    onboardingCompleted: data.onboardingCompleted === true,
     addedByUid: String(data.addedByUid || ''),
     addedByEmail: normalizeEmail(data.addedByEmail || MASTER_OWNER_EMAIL),
   };
@@ -823,10 +850,42 @@ export async function updateCompanyMemberInCloud(
   const path = `allowed_emails/${normalized}`;
   try {
     await updateDoc(doc(db, 'allowed_emails', normalized), {
-      label: String(label || '').trim().slice(0, 60),
+      label: String(label || '').trim().slice(0, VALIDATION_LIMITS.EMAIL_LABEL_MAX),
       active: !!active,
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function completeUserOnboardingInCloud(
+  rawEmail: string,
+  rawName: string,
+  rawPhone: string
+): Promise<{ label: string; phone: string }> {
+  const normalized = normalizeEmail(rawEmail);
+  if (!isValidEmailFormat(normalized)) {
+    throw new Error('Conta Gmail inválida.');
+  }
+  const cleanName = String(rawName || '').trim().slice(0, VALIDATION_LIMITS.EMAIL_LABEL_MAX);
+  if (!cleanName) {
+    throw new Error('Informe seu nome para continuar.');
+  }
+  const cleanPhone = sanitizePhone(rawPhone);
+  if (!isValidPhone(cleanPhone)) {
+    throw new Error('Informe um número de celular válido com DDD.');
+  }
+
+  const path = `allowed_emails/${normalized}`;
+  try {
+    await updateDoc(doc(db, 'allowed_emails', normalized), {
+      label: cleanName,
+      phone: cleanPhone,
+      onboardingCompleted: true,
+      updatedAt: serverTimestamp(),
+    });
+    return { label: cleanName, phone: cleanPhone };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
