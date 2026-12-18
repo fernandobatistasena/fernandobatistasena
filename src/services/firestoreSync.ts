@@ -14,7 +14,7 @@ import {
   writeBatch,
   DocumentReference,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { createFirestoreError, db, handleFirestoreError, OperationType } from '../firebase';
 import { isBootstrapMasterEmail } from '../config/platform';
 import {
   Account,
@@ -318,6 +318,7 @@ export interface WorkspaceListeners {
   onCards: (cards: CreditCard[]) => void;
   onCategories: (categories: Category[]) => void;
   onTransactions: (transactions: Transaction[]) => void;
+  onError?: (error: Error) => void;
 }
 
 export function subscribeWorkspaceFinanceData(
@@ -330,16 +331,27 @@ export function subscribeWorkspaceFinanceData(
   const catQuery = query(workspaceSubCollection(target, 'categories'), where('ownerId', '==', target.id));
   const txQuery = query(workspaceSubCollection(target, 'transactions'), where('ownerId', '==', target.id));
 
+  const forwardSnapshotError = (error: unknown, op: OperationType, path: string) => {
+    const wrapped = createFirestoreError(error, op, path);
+    if (callbacks.onError) {
+      callbacks.onError(wrapped);
+    } else {
+      throw wrapped;
+    }
+  };
+
   const unsubRoot = onSnapshot(
     rootRef,
     (snap) => {
       if (snap.exists()) {
         const data = snap.data();
         callbacks.onWorkspaceFlags(!!data.isSeedData);
+      } else {
+        callbacks.onWorkspaceFlags(false);
       }
     },
     (error) => {
-      handleFirestoreError(error, OperationType.GET, workspacePath(target));
+      forwardSnapshotError(error, OperationType.GET, workspacePath(target));
     }
   );
 
@@ -350,7 +362,7 @@ export function subscribeWorkspaceFinanceData(
       callbacks.onAccounts(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, subcollectionPath(target, 'accounts'));
+      forwardSnapshotError(error, OperationType.LIST, subcollectionPath(target, 'accounts'));
     }
   );
 
@@ -361,7 +373,7 @@ export function subscribeWorkspaceFinanceData(
       callbacks.onCards(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, subcollectionPath(target, 'cards'));
+      forwardSnapshotError(error, OperationType.LIST, subcollectionPath(target, 'cards'));
     }
   );
 
@@ -372,7 +384,7 @@ export function subscribeWorkspaceFinanceData(
       callbacks.onCategories(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, subcollectionPath(target, 'categories'));
+      forwardSnapshotError(error, OperationType.LIST, subcollectionPath(target, 'categories'));
     }
   );
 
@@ -383,7 +395,7 @@ export function subscribeWorkspaceFinanceData(
       callbacks.onTransactions(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, subcollectionPath(target, 'transactions'));
+      forwardSnapshotError(error, OperationType.LIST, subcollectionPath(target, 'transactions'));
     }
   );
 
@@ -826,7 +838,10 @@ export async function ensureBootstrapPlatformAdminInCloud(
   }
 }
 
-export function subscribePlatformAdmins(onChange: (items: PlatformAdmin[]) => void): () => void {
+export function subscribePlatformAdmins(
+  onChange: (items: PlatformAdmin[]) => void,
+  onError?: (error: Error) => void
+): () => void {
   const q = query(collection(db, 'platform_admins'), limit(100));
 
   return onSnapshot(
@@ -838,7 +853,9 @@ export function subscribePlatformAdmins(onChange: (items: PlatformAdmin[]) => vo
       onChange(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'platform_admins');
+      const wrapped = createFirestoreError(error, OperationType.LIST, 'platform_admins');
+      if (onError) onError(wrapped);
+      else throw wrapped;
     }
   );
 }
@@ -1011,7 +1028,10 @@ function mapDocToSharedSystem(data: Record<string, unknown>, docId: string): Sha
   };
 }
 
-export function subscribeAllowedEmails(onChange: (items: AllowedEmail[]) => void): () => void {
+export function subscribeAllowedEmails(
+  onChange: (items: AllowedEmail[]) => void,
+  onError?: (error: Error) => void
+): () => void {
   const q = query(collection(db, 'allowed_emails'), limit(300));
 
   return onSnapshot(
@@ -1024,14 +1044,17 @@ export function subscribeAllowedEmails(onChange: (items: AllowedEmail[]) => void
       onChange(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'allowed_emails');
+      const wrapped = createFirestoreError(error, OperationType.LIST, 'allowed_emails');
+      if (onError) onError(wrapped);
+      else throw wrapped;
     }
   );
 }
 
 export function subscribeCompanyAllowedEmails(
   systemId: string,
-  onChange: (items: AllowedEmail[]) => void
+  onChange: (items: AllowedEmail[]) => void,
+  onError?: (error: Error) => void
 ): () => void {
   const cleanId = sanitizeId(systemId, 'sys');
   const q = query(collection(db, 'allowed_emails'), where('systemId', '==', cleanId), limit(200));
@@ -1049,7 +1072,9 @@ export function subscribeCompanyAllowedEmails(
       onChange(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'allowed_emails');
+      const wrapped = createFirestoreError(error, OperationType.LIST, 'allowed_emails');
+      if (onError) onError(wrapped);
+      else throw wrapped;
     }
   );
 }
@@ -1236,7 +1261,10 @@ export async function deleteAllowedEmailFromCloud(rawEmail: string): Promise<voi
   }
 }
 
-export function subscribeSharedSystems(onChange: (items: SharedSystem[]) => void): () => void {
+export function subscribeSharedSystems(
+  onChange: (items: SharedSystem[]) => void,
+  onError?: (error: Error) => void
+): () => void {
   const q = query(collection(db, 'systems'), limit(100));
 
   return onSnapshot(
@@ -1248,7 +1276,9 @@ export function subscribeSharedSystems(onChange: (items: SharedSystem[]) => void
       onChange(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'systems');
+      const wrapped = createFirestoreError(error, OperationType.LIST, 'systems');
+      if (onError) onError(wrapped);
+      else throw wrapped;
     }
   );
 }

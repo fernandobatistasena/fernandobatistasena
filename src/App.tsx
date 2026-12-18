@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { CloudDownload, Loader2, ShieldCheck } from 'lucide-react';
 import { APP_BRAND } from './config/platform';
 import { isInsideIframe } from './firebase';
@@ -42,6 +42,52 @@ import {
   TransactionModal,
   TransactionModalConfig,
 } from './components/Modals';
+
+function StallSafeLoadingScreen({
+  icon,
+  message,
+  onRetry,
+  onSignOut,
+}: {
+  icon: ReactNode;
+  message: string;
+  onRetry: () => void;
+  onSignOut?: () => void;
+}) {
+  const [stalled, setStalled] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setStalled(true), 6000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 gap-3 text-center">
+      {icon}
+      <p className="text-xs font-medium text-slate-600 dark:text-slate-300">{message}</p>
+      {stalled && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={onRetry}
+            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+          >
+            Recarregar aplicativo
+          </button>
+          {onSignOut && (
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Sair da conta
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function App() {
   const now = new Date();
@@ -200,12 +246,11 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 gap-3">
-        <Loader2 className="w-7 h-7 animate-spin text-indigo-600 dark:text-indigo-400" />
-        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-          Carregando {APP_BRAND.name}...
-        </p>
-      </div>
+      <StallSafeLoadingScreen
+        icon={<Loader2 className="w-7 h-7 animate-spin text-indigo-600 dark:text-indigo-400" />}
+        message={`Carregando ${APP_BRAND.name}...`}
+        onRetry={() => window.location.reload()}
+      />
     );
   }
 
@@ -228,12 +273,12 @@ export default function App() {
 
   if (accessStatus === 'checking') {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 gap-3">
-        <ShieldCheck className="w-7 h-7 animate-pulse text-indigo-600 dark:text-indigo-400" />
-        <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-          Verificando autorização da conta...
-        </p>
-      </div>
+      <StallSafeLoadingScreen
+        icon={<ShieldCheck className="w-7 h-7 animate-pulse text-indigo-600 dark:text-indigo-400" />}
+        message="Verificando autorização da conta..."
+        onRetry={() => window.location.reload()}
+        onSignOut={() => void handleSignOutDenied()}
+      />
     );
   }
 
@@ -270,12 +315,12 @@ export default function App() {
 
   if (!cloudReady) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 gap-3">
-        <CloudDownload className="w-7 h-7 animate-bounce text-sky-600 dark:text-sky-400" />
-        <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-          Sincronizando seus dados na nuvem...
-        </p>
-      </div>
+      <StallSafeLoadingScreen
+        icon={<CloudDownload className="w-7 h-7 animate-bounce text-sky-600 dark:text-sky-400" />}
+        message="Sincronizando seus dados na nuvem..."
+        onRetry={() => window.location.reload()}
+        onSignOut={() => void handleSignOutDenied()}
+      />
     );
   }
 

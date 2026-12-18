@@ -139,6 +139,11 @@ export function useWorkspaceSync({
             setAppState((prev) => ({ ...prev, transactions }));
             checkReady();
           },
+          onError: (err) => {
+            if (!cancelled) {
+              surfaceFatalError(err);
+            }
+          },
         });
       } catch (err) {
         if (!cancelled) {

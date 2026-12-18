@@ -128,12 +128,29 @@ export function useAuthAndAccess({
 
     void consumeGoogleRedirectResult().catch((err) => {
       if (!active) return;
+      const code = getFirebaseAuthErrorCode(err);
+      if (
+        code === 'auth/missing-initial-state' ||
+        code === 'auth/no-auth-event' ||
+        code === 'auth/web-storage-unsupported'
+      ) {
+        return;
+      }
       setAuthError(mapAuthErrorToMessage(err));
     });
+
+    let resolvedAuth = false;
+    const authFallbackTimer = setTimeout(() => {
+      if (!active || resolvedAuth) return;
+      setCurrentUser(auth.currentUser);
+      setAuthReady(true);
+    }, 8000);
 
     const unsub = onAuthStateChanged(
       auth,
       (user) => {
+        resolvedAuth = true;
+        clearTimeout(authFallbackTimer);
         setCurrentUser(user);
         setAuthReady(true);
         setAccessStatus('checking');
@@ -156,6 +173,8 @@ export function useAuthAndAccess({
         }
       },
       (err) => {
+        resolvedAuth = true;
+        clearTimeout(authFallbackTimer);
         if (!active) return;
         setCurrentUser(null);
         setAuthReady(true);
@@ -165,6 +184,7 @@ export function useAuthAndAccess({
 
     return () => {
       active = false;
+      clearTimeout(authFallbackTimer);
       unsub();
     };
   }, [mapAuthErrorToMessage, onResetWorkspaceState]);
@@ -214,15 +234,30 @@ export function useAuthAndAccess({
 
           setActiveSystemId(readRememberedSystemId(currentUser.uid));
 
-          unsubPlatformAdmins = subscribePlatformAdmins((items) => {
-            if (!cancelled) setPlatformAdmins(items);
-          });
-          unsubAllowedEmails = subscribeAllowedEmails((items) => {
-            if (!cancelled) setAllowedEmails(items);
-          });
-          unsubSharedSystems = subscribeSharedSystems((items) => {
-            if (!cancelled) setSharedSystems(items);
-          });
+          unsubPlatformAdmins = subscribePlatformAdmins(
+            (items) => {
+              if (!cancelled) setPlatformAdmins(items);
+            },
+            (err) => {
+              if (!cancelled) surfaceFatalError(err);
+            }
+          );
+          unsubAllowedEmails = subscribeAllowedEmails(
+            (items) => {
+              if (!cancelled) setAllowedEmails(items);
+            },
+            (err) => {
+              if (!cancelled) surfaceFatalError(err);
+            }
+          );
+          unsubSharedSystems = subscribeSharedSystems(
+            (items) => {
+              if (!cancelled) setSharedSystems(items);
+            },
+            (err) => {
+              if (!cancelled) surfaceFatalError(err);
+            }
+          );
         } else {
           setActiveSystemId(access.systemId);
           setAllowedEmails([]);
@@ -259,11 +294,17 @@ export function useAuthAndAccess({
       return;
     }
 
-    const unsub = subscribeCompanyAllowedEmails(activeSystemId, (items) => {
-      setAllowedEmails(items);
-    });
+    const unsub = subscribeCompanyAllowedEmails(
+      activeSystemId,
+      (items) => {
+        setAllowedEmails(items);
+      },
+      (err) => {
+        surfaceFatalError(err);
+      }
+    );
     return () => unsub();
-  }, [authReady, currentUser, accessStatus, needsOnboarding, userRole, activeSystemId]);
+  }, [authReady, currentUser, accessStatus, needsOnboarding, userRole, activeSystemId, surfaceFatalError]);
 
   const isMasterOwner = userRole === 'master';
   const canManageUsers = isMasterOwner || (userRole === 'admin' && !!activeSystemId);
