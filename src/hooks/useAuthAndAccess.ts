@@ -131,28 +131,37 @@ export function useAuthAndAccess({
       setAuthError(mapAuthErrorToMessage(err));
     });
 
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setCurrentUser(user);
-      setAuthReady(true);
-      setAccessStatus('checking');
-      onResetWorkspaceState();
-      if (user) {
-        setAuthError(null);
-        setShowOpenInNewTabHint(false);
-      } else {
-        setUserRole('member');
-        setPlatformAdmins([]);
-        setAllowedEmails([]);
-        setSharedSystems([]);
-        setActiveSystemId('');
-        setBoundSystemName(null);
-        setNeedsOnboarding(false);
-        setIsNewSelfOnboard(false);
-        setOnboardingName('');
-        setOnboardingPhone('');
-        setOnboardingCompanyName(null);
+    const unsub = onAuthStateChanged(
+      auth,
+      (user) => {
+        setCurrentUser(user);
+        setAuthReady(true);
+        setAccessStatus('checking');
+        onResetWorkspaceState();
+        if (user) {
+          setAuthError(null);
+          setShowOpenInNewTabHint(false);
+        } else {
+          setUserRole('member');
+          setPlatformAdmins([]);
+          setAllowedEmails([]);
+          setSharedSystems([]);
+          setActiveSystemId('');
+          setBoundSystemName(null);
+          setNeedsOnboarding(false);
+          setIsNewSelfOnboard(false);
+          setOnboardingName('');
+          setOnboardingPhone('');
+          setOnboardingCompanyName(null);
+        }
+      },
+      (err) => {
+        if (!active) return;
+        setCurrentUser(null);
+        setAuthReady(true);
+        setAuthError(mapAuthErrorToMessage(err));
       }
-    });
+    );
 
     return () => {
       active = false;
